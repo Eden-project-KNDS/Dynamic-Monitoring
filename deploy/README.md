@@ -18,7 +18,8 @@ Grafana :3000     (Eden jobs dashboard)
 | `prometheus/prometheus.yml` | what Prometheus scrapes and how often |
 | `grafana/provisioning/datasources/prometheus.yml` | Grafana data source wiring |
 | `grafana/provisioning/dashboards/eden.yml` | dashboard provisioning |
-| `grafana/dashboards/eden-jobs.json` | the Eden jobs dashboard |
+| `grafana/dashboards/eden-jobs.json` | Eden — Cluster & Jobs Overview dashboard |
+| `grafana/dashboards/eden-job-details.json` | Eden — Job Details drilldown dashboard |
 | `example.env` | template for `.env` with Grafana admin password |
 
 ## Requirements
@@ -113,7 +114,10 @@ Prometheus reaches the tunnel through `host.docker.internal:9840`; the same `pro
 ## Confirming the setup
 
 1. Check Prometheus target health: `eden` and `prometheus` should be `UP`.
-2. Open Grafana and load the **Eden jobs** dashboard.
+2. Open Grafana and browse the **Eden** folder, which provisions two linked dashboards:
+   - **Eden — Cluster & Jobs Overview** (`eden-jobs.json`): cluster-wide KPIs, aggregated CPU/memory/job-count views grouped dynamically by `Group (account)`, `User`, `Partition`, or `Node`, `Top N` resource-waste and heavy-usage views, GPU monitoring, and a searchable/sortable Jobs table.
+   - **Eden — Job Details** (`eden-job-details.json`): per-job drilldown showing CPU used vs. allocated, CPU efficiency, RAM used/peak/allocated, memory efficiency, and GPU usage for one or more selected jobs (reachable directly by clicking a Job ID or series in the Overview dashboard).
+   - **Filters and aggregation controls**: both dashboards support cascading multi-select filters for **Node**, **Group** (`account`), **Partition**, **User**, and **Job ID**; the overview dashboard also provides **Group by** and **Top N** controls so charts remain readable with many concurrent jobs.
 3. Generate load on the node and observe the dashboard after a minute or so:
 
    ```bash
@@ -138,9 +142,9 @@ Prometheus reaches the tunnel through `host.docker.internal:9840`; the same `pro
 - **Persistent data** lives in Docker volumes created by Compose; `docker compose down` keeps them, while `docker compose down -v` clears history
 - **Grafana password**: change `.env` before the first start; after creation, update the password through the Grafana UI or `docker compose exec grafana grafana cli admin reset-admin-password <new>`
 
-## Editing the dashboard
+## Editing the dashboards
 
-The dashboard file under [grafana/dashboards/eden-jobs.json](grafana/dashboards/eden-jobs.json) is the source of truth. Edit it in Grafana, then export it as JSON and commit the updated file so it is kept in version control.
+The dashboard files under [grafana/dashboards/eden-jobs.json](grafana/dashboards/eden-jobs.json) and [grafana/dashboards/eden-job-details.json](grafana/dashboards/eden-job-details.json) are the source of truth. Edit them in Grafana, then export them as JSON and commit the updated files so they are kept in version control.
 
 ## Troubleshooting
 
