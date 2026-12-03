@@ -20,6 +20,10 @@ make build
 ./slurm-monitor <port>        # e.g. ./slurm-monitor 9840
 ```
 
+`make build` uses the Go binary at `/usr/local/go/bin/go`. If Go is installed elsewhere, run `make build GO=$(command -v go)`. The other targets (`fmt`, `test`, `benchmark`) call `go` from `PATH`.
+
+The binary takes exactly one argument, the port. With any other number of arguments it prints a usage line and exits without starting.
+
 The service exposes metrics at `http://<node>:<port>/metrics` on all interfaces. Prometheus adds the `node` label from its scrape configuration. The monitor serves one Prometheus scrape at a time and returns `503` for overlapping requests. SIGINT or SIGTERM shuts the HTTP server down cleanly and releases NVML resources.
 
 To run it as a systemd service, see [Running as a service](#running-as-a-service). For Prometheus and Grafana, see [../deploy/README.md](../deploy/README.md).
@@ -68,7 +72,7 @@ sudo make update_daemon   # later updates of the binary
 - `make lint` runs `golangci-lint` with [.golangci.yml](.golangci.yml)
 - `make test` runs the Go test suite
 - `make benchmark` runs the benchmarks in `monitor/`
-- `make build` builds the `slurm-monitor` binary
+- `make build` builds the `slurm-monitor` binary (override the Go path with `GO=...`)
 - `make init_daemon` / `make update_daemon` install or update the systemd service (see above)
 - `make daemon_status` shows the service status
 - `make clean` removes the binary and local `.out` files
@@ -81,4 +85,11 @@ sudo make update_daemon   # later updates of the binary
 
 ## Current limitations
 
-This monitor is intentionally node-local and prototype-oriented.
+This monitor is intentionally node-local and prototype-oriented:
+
+- The cgroup path `/sys/fs/cgroup/system.slice/slurmstepd.scope/` is hard-coded.
+- A reserved GPU with no running process has an empty `job_id`.
+- GPU temperature and power are read but not exported.
+- The log file is not rotated.
+
+See [Documentation/DOCUMENTATION.md](../Documentation/DOCUMENTATION.md#requirements-and-limitations) for details.

@@ -17,22 +17,23 @@ The repository also includes:
 
 ```text
 .
-├── app/                         Active Go monitor and Prometheus exporter
-│   ├── exporter/                Prometheus collector and tests
-│   ├── monitor/                 NVML and Slurm/cgroup data sources
-│   ├── helper/                  Logging and scontrol lookup
-│   ├── config/                  Daemon and service configuration
-│   ├── Makefile                Build, test, and cluster checks
-│   └── go.mod                  Go module definition
-├── deploy/                      Prometheus + Grafana via Docker Compose
-├── Documentation/               Implementation notes and architecture drafts
-├── perf/                        Profiling and performance analysis notes
-├── .github/                     CI and repository automation
-├── LICENSE                     Project license
-├── requirements.txt            Python dependency file for tooling/test helpers
-├── commitlint.config.js        Commit convention configuration
-├── README.md                   This project overview
-└── _app [deprecated]/          Legacy implementation kept for reference
+├── app/                    Active Go monitor and Prometheus exporter
+│   ├── exporter/           Prometheus collector and tests
+│   ├── monitor/            NVML and Slurm/cgroup data sources
+│   ├── helper/             Logging and scontrol lookup
+│   ├── synchronization/    Shared shutdown context (SIGINT/SIGTERM)
+│   ├── config/             systemd unit and config.env
+│   ├── Makefile            Format, lint, test, build, and systemd install
+│   └── go.mod              Go module definition
+├── deploy/                 Prometheus + Grafana via Docker Compose
+├── Documentation/          Implementation notes and architecture drafts
+├── perf/                   Profiling notes and Slurm stress-test workloads
+├── .github/                CI workflow and pull request template
+├── LICENSE                 Project license
+├── requirements.txt        Python test dependency (pytest); not used by the Go app
+├── commitlint.config.js    Commit convention configuration
+├── README.md               This project overview
+└── _app [deprecated]/      Legacy implementation kept for reference
 ```
 
 ## Requirements
@@ -42,6 +43,8 @@ The repository also includes:
 - Linux with cgroup v2 and a Slurm node layout matching the app expectations
 - `scontrol` for job metadata lookup, found automatically or via `SCONTROL_PATH`
 - `make`, `goimports`, and `golangci-lint` for the app Makefile targets
+
+`make build` calls Go at `/usr/local/go/bin/go` by default. If Go is installed elsewhere, pass it explicitly: `make build GO=$(command -v go)`.
 
 The cgroup discovery path is currently hard-coded in [app/monitor/cgroups_monitor.go](app/monitor/cgroups_monitor.go), so this is a node-local monitor rather than a general-purpose desktop monitor. Configuration and log locations are described in [app/README.md](app/README.md#configuration).
 
@@ -53,7 +56,7 @@ make build
 ./slurm-monitor 9840
 ```
 
-The app serves metrics at `http://<node>:9840/metrics`. To run it as a systemd service, see [app/README.md](app/README.md#running-as-a-service). To view the metrics in Grafana or Prometheus, follow the instructions in [deploy/README.md](deploy/README.md).
+The app serves metrics at `http://<node>:9840/metrics` and logs to `./log/general-log.log`. To run it as a systemd service, see [app/README.md](app/README.md#running-as-a-service). To view the metrics in Grafana or Prometheus, follow the instructions in [deploy/README.md](deploy/README.md).
 
 ## What the exporter exposes
 
@@ -89,6 +92,7 @@ The stack is configured through Docker Compose and expects the monitor to alread
 - The cgroup path is hard-coded and assumes a specific Slurm/cgroup layout.
 - The project is built for a compute node environment and is not a general-purpose local monitoring solution.
 - Log files are not rotated yet.
+- The Prometheus scrape configuration in [deploy/prometheus/prometheus.yml](deploy/prometheus/prometheus.yml) has a single target (`gpunode3`); other nodes must be added by hand.
 
 ## Contributing
 

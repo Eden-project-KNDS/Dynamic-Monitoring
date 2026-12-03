@@ -4,7 +4,7 @@
 
 ## Related phase / issue
 
-<!-- e.g. Phase 1 — eden-estimate, closes #12 -->
+<!-- e.g. closes #12 -->
 
 ## Changes
 
@@ -23,7 +23,7 @@
 ## Checklist
 
 - [ ] Code works locally
-- [ ] Tests pass (`pytest tests/ -v`)
+- [ ] Go checks pass (`cd app && gofmt -l . && go vet ./... && go test -race ./... && golangci-lint run`)
 - [ ] New code has corresponding tests (if applicable)
 - [ ] Documentation updated (if applicable)
 - [ ] Commits follow [Conventional Commits](https://www.conventionalcommits.org/) format
