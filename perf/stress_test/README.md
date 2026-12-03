@@ -1,28 +1,51 @@
-# Slurm Stress Workload
+# Slurm Stress Workloads
 
-This directory contains a C program that allocates and touches approximately
-2 GiB of memory, then performs CPU work for about three minutes. It is intended
-to exercise resource monitoring on a Slurm compute node, not as a unit test.
+Workloads for exercising the monitor on a Slurm compute node. They are not unit
+tests: each one submits a real job and uses cluster resources, so submit them
+only where you are allowed to run test workloads.
 
-## Requirements
+## CPU and memory (`cpu/`)
 
-- GCC and `make` to compile the workload.
-- Access to a Slurm cluster and permission to submit jobs for `make run`.
-- A node allocation with enough available memory for the workload.
+`stress_test.c` allocates and touches about 2 GiB of memory, then keeps one CPU
+busy for about three minutes.
 
-## Build and submit
-
-From this directory:
+Requirements: GCC, `make`, and permission to submit jobs with `sbatch`.
 
 ```bash
-make
-make run
+cd cpu
+make              # builds ./stress_test
+make run_stress   # builds if needed, then submits it with sbatch
 ```
 
-`make run` submits the binary with `sbatch`, requesting one CPU, 4 GiB of
-memory, and a five-minute time limit. The program itself runs for approximately
-three minutes. This consumes cluster resources and may incur account or queue
-usage; submit only where you are authorized to run test workloads.
+`make run_stress` requests one CPU, 4 GiB of memory, and a five-minute time
+limit. To run the binary directly on an allocated node, use `./stress_test`.
 
-To run the binary directly on an allocated node, use `./stress_test`. Clean up
-the generated executable and output files with `make clean`.
+`pid_stres_test.sh` is an `sbatch` script that starts 2000 `sleep` processes in
+one job (2 CPUs, 10 minutes), to test the monitor with a job that has many
+processes:
+
+```bash
+sbatch pid_stres_test.sh
+```
+
+## GPU (`gpu/`)
+
+These scripts compile the CUDA programs with `nvcc` on the node if the binary
+does not exist yet, so the node needs the CUDA toolkit. Each job requests one
+GPU (`--gres=gpu:1`).
+
+| Script | What it does |
+|---|---|
+| `run_stress_cuda.sh` | Builds `stress_gpu.cu` and keeps one GPU busy for 120 s (2 CPUs, 5-minute limit) |
+| `heavy_explosion.sh` | Builds `heavy_explosion.cu` and runs it for 120 s in 4 separate processes on one GPU (8 CPUs) |
+
+```bash
+cd gpu
+sbatch run_stress_cuda.sh
+sbatch heavy_explosion.sh
+```
+
+## Cleaning up
+
+Run `make clean` in `cpu/` or `gpu/` to remove the built binaries and the job
+`.out`/`.err` files. It reports an error for files that do not exist.

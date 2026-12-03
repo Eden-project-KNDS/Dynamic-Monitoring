@@ -45,7 +45,16 @@ Afterwards, `ssh gpunode3` can reach the compute node through the jump host, and
 
 The stack keeps collecting data while your laptop is closed.
 
-1. Launch the monitor in a persistent session:
+1. Start the monitor. With root access, install it as a systemd service so it restarts on failure and after a reboot:
+
+   ```bash
+   cd ~/Dynamic-Monitoring/app
+   sudo make init_daemon
+   ```
+
+   Logs go to `/var/log/slurm-monitor/general-log.log`. See [../app/README.md](../app/README.md#running-as-a-service) for details.
+
+   Without root access, run it in a persistent `tmux` session instead:
 
    ```bash
    tmux new -s exporter
@@ -87,7 +96,7 @@ The stack keeps collecting data while your laptop is closed.
 
    Grafana is available at <http://localhost:3000> with the `admin` user and the password from `.env`. Prometheus is available at <http://localhost:9090>.
 
-The Docker Compose stack restarts automatically with `restart: unless-stopped`. The monitor itself does not survive a node reboot, so start it again after a reboot.
+The Docker Compose stack restarts automatically with `restart: unless-stopped`. A monitor started under systemd comes back after a reboot; one started in `tmux` does not and must be started again.
 
 ## Option B: run locally against a node
 
@@ -137,6 +146,7 @@ Prometheus reaches the tunnel through `host.docker.internal:9840`; the same `pro
 ## Configuration
 
 - **Scrape interval and timeout**: defined in [prometheus/prometheus.yml](prometheus/prometheus.yml)
+- **Scrape targets**: the `eden` job scrapes one target, `host.docker.internal:9840`, labelled `node: gpunode3`. To monitor more nodes, add a target per node in [prometheus/prometheus.yml](prometheus/prometheus.yml) with its own `node` label, then run `docker compose restart prometheus`
 - **Retention**: `--storage.tsdb.retention.time` in [docker-compose.yml](docker-compose.yml)
 - **Ports** are bound to `127.0.0.1` so access is tunneled through SSH
 - **Persistent data** lives in Docker volumes created by Compose; `docker compose down` keeps them, while `docker compose down -v` clears history
@@ -144,7 +154,7 @@ Prometheus reaches the tunnel through `host.docker.internal:9840`; the same `pro
 
 ## Editing the dashboards
 
-The dashboard files under [grafana/dashboards/eden-jobs.json](grafana/dashboards/eden-jobs.json) and [grafana/dashboards/eden-job-details.json](grafana/dashboards/eden-job-details.json) are the source of truth. Edit them in Grafana, then export them as JSON and commit the updated files so they are kept in version control.
+The dashboard files under [grafana/dashboards/eden-jobs.json](grafana/dashboards/eden-jobs.json) and [grafana/dashboards/eden-job-details.json](grafana/dashboards/eden-job-details.json) are the source of truth. They are provisioned with `allowUiUpdates: false`, so Grafana does not let you save changes over them. Make your changes in the Grafana UI, export the dashboard as JSON (**Export → Export as JSON**), replace the matching file here, and commit it. Grafana picks up the changed file automatically; if it does not, run `docker compose restart grafana`.
 
 ## Troubleshooting
 
@@ -160,7 +170,8 @@ The dashboard files under [grafana/dashboards/eden-jobs.json](grafana/dashboards
 
 ## Known limitations
 
-- The monitor runs in `tmux` rather than a systemd service, so it does not start after a reboot unless restarted manually.
+- A monitor started in `tmux` does not start after a reboot; use the systemd service for that.
+- Only one node is configured as a scrape target by default.
 - Prometheus starts with empty history on a fresh node.
 - Some kernels, including gpunode3's 5.15, do not expose `memory.peak`; use `max_over_time` in PromQL instead.
 - GPUs are attributed to jobs by looking at processes currently running on the card, so an allocated but idle GPU may still show an empty `job_id`.

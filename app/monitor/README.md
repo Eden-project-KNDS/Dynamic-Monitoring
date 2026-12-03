@@ -5,7 +5,8 @@ This package supplies GPU and Slurm job data to the Prometheus exporter.
 ## GPU data
 
 `gpu_monitor.go` initializes NVIDIA's NVML library and reads utilization,
-memory, temperature, power, and device UUID from each visible GPU. A GPU's job
+memory (`GetMemoryInfo_v2`, rounded down to MiB), temperature, power, and device
+UUID from each visible GPU. A GPU's job
 is found from the processes running on it: `/proc/<pid>/cgroup` contains the
 job's `job_<id>` directory, and the `job_` prefix is stripped. The exporter
 currently exposes utilization and used memory only. If NVML cannot initialize
@@ -24,7 +25,9 @@ background loop. Because discovery updates the job maps, the HTTP handler
 allows only one scrape at a time (`MaxRequestsInFlight: 1` in `main.go`).
 
 The monitor currently depends on Linux cgroup v2 files and the cgroup layout
-matching that path. Missing or unreadable cgroup values are returned as zero.
+matching that path. A cgroup value that cannot be read is logged and marked
+invalid, and the exporter omits that metric instead of reporting zero. If
+`scontrol` fails for a job, the job is skipped and retried on the next scrape.
 Job discovery is node-local; it does not query the Slurm controller for a full
 cluster-wide job list.
 

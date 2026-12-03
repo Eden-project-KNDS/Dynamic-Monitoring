@@ -11,11 +11,15 @@ scrape; the source interfaces are defined in `collector.go`.
 | `eden_gpu_utilization_ratio` | Gauge | `gpu`, `uuid`, `job_id` | GPU utilization, converted from percent to a ratio |
 | `eden_gpu_memory_used_bytes` | Gauge | `gpu`, `uuid`, `job_id` | GPU memory in bytes |
 | `eden_job_info` | Gauge | `job_id`, `user`, `account`, `partition`, `job_name` | Slurm job metadata; value is always `1` |
-| `eden_job_cpu_usage_seconds_total` | Counter | `job_id` | Cgroup CPU time converted from microseconds to seconds |
-| `eden_job_cpus_allocated` | Gauge | `job_id` | CPU allocation from Slurm |
+| `eden_job_cpu_usage_seconds_total` | Counter | `job_id` | Cgroup CPU time (`cpu.stat` `usage_usec`) converted to seconds |
+| `eden_job_cpus_allocated` | Gauge | `job_id` | `NumCPUs` from `scontrol show job` |
 | `eden_job_memory_used_bytes` | Gauge | `job_id` | Current cgroup memory |
-| `eden_job_memory_peak_bytes` | Gauge | `job_id` | Peak cgroup memory, omitted when unavailable or zero |
-| `eden_job_memory_allocated_bytes` | Gauge | `job_id` | Cgroup memory limit, omitted when absent |
+| `eden_job_memory_peak_bytes` | Gauge | `job_id` | Peak cgroup memory (`memory.peak`), omitted when the file is missing or unreadable |
+| `eden_job_memory_allocated_bytes` | Gauge | `job_id` | Cgroup memory limit (`memory.max`), omitted when it is `max` (no limit) or unreadable |
+
+A source value that could not be read is marked invalid and its metric is
+omitted for that scrape rather than exported as zero. `eden_job_info` and
+`eden_job_cpus_allocated` are always exported for each discovered job.
 
 GPU `job_id` comes from the processes running on the card (PID → cgroup) and
 uses the same format as the job metrics (`"61"`, not `"job_61"`), so GPU and job
