@@ -30,7 +30,7 @@ func TestGetJobId(t *testing.T) {
 }
 
 func TestParseScontrolValue(t *testing.T) {
-	input := "JobId=123 UserId=alice(1000) Account=research JobName=simulation Partition=compute"
+	input := "JobId=123 UserId=alice(1000) Account= JobName=simulation run Partition=compute"
 	tests := []struct {
 		name    string
 		key     string
@@ -38,7 +38,8 @@ func TestParseScontrolValue(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "user id with parenthesized uid", key: "UserId", want: "alice(1000)"},
-		{name: "job name", key: "JobName", want: "simulation"},
+		{name: "job name", key: "JobName", want: "simulation run"},
+		{name: "empty account", key: "Account", want: ""},
 		{name: "missing key", key: "NumCPUs", wantErr: true},
 	}
 
@@ -52,6 +53,41 @@ func TestParseScontrolValue(t *testing.T) {
 				t.Errorf("tryParseScontrolValue(%q) = %q, want %q", test.key, got, test.want)
 			}
 		})
+	}
+}
+
+func TestCgroupHealthWithoutScontrol(t *testing.T) {
+	jobs := &allJobs{root: filepath.Join(t.TempDir(), "cgroups")}
+	if _, ok := jobs.Jobs(); ok {
+		t.Fatal("missing cgroup root reported as healthy")
+	}
+	if err := os.Mkdir(jobs.root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if stats, ok := jobs.Jobs(); !ok || len(stats) != 0 {
+		t.Fatal("empty cgroup root should be healthy")
+	}
+	dir := filepath.Join(jobs.root, "job_123")
+	writeCgroupFile(t, filepath.Join(dir, "cpu.stat"), "usage_usec 42\n")
+	if stats, ok := jobs.Jobs(); ok || len(stats) != 1 || stats[0].CPUUsageUsec != 42 {
+		t.Fatal("incomplete scan must preserve valid usage and report failure")
+	}
+	writeCgroupFile(t, filepath.Join(dir, "memory.current"), "4096\n")
+	writeCgroupFile(t, filepath.Join(dir, "memory.max"), "max\n")
+	stats, ok := jobs.Jobs()
+	if !ok || len(stats) != 1 || stats[0].JobID != "123" || stats[0].CPUsAllocated != 0 {
+		t.Fatalf("scan should recover without scontrol or memory.peak: %+v", stats)
+	}
+}
+
+func TestMultiNodeAllocation(t *testing.T) {
+	dir := t.TempDir()
+	for set, want := range map[string]int{"0-3,6,9-10\n": 7, "0-3,3-4": 0, "4-2": 0, "": 0} {
+		writeCgroupFile(t, filepath.Join(dir, "cpuset.cpus.effective"), set)
+		got := localCPUs(jobData{nodes: 2, cpus: 16}, dir+string(os.PathSeparator))
+		if got != want {
+			t.Errorf("cpuset %q: got %d local CPUs, want %d", set, got, want)
+		}
 	}
 }
 
@@ -129,7 +165,7 @@ func TestReadJobStatIndependentFields(t *testing.T) {
 	}
 }
 
-func writeCgroupProcs(t *testing.T, path, content string) {
+func writeCgroupFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)

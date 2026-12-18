@@ -271,7 +271,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / (sum(eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) > 0)",
+          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) (eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / sum((eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
           "legendFormat": "CPU efficiency"
         }
       ]
