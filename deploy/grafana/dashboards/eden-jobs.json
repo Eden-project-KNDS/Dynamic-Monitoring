@@ -245,6 +245,7 @@
       "id": 1,
       "type": "stat",
       "title": "Exporter status",
+      "description": "DOWN means the exporter scrape failed. CGROUPS DOWN means the exporter reported a cgroup collection failure. CGROUPS N/A means the scrape succeeded but eden_cgroups_up is missing.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -268,6 +269,14 @@
                 "1": {
                   "text": "UP",
                   "color": "green"
+                },
+                "2": {
+                  "text": "CGROUPS DOWN",
+                  "color": "red"
+                },
+                "3": {
+                  "text": "CGROUPS N/A",
+                  "color": "orange"
                 }
               }
             }
@@ -291,7 +300,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "up{job=\"eden\", node=~\"$node\"}",
+          "expr": "up{job=\"eden\", node=~\"$node\"} * (2 - eden_cgroups_up) or up{job=\"eden\", node=~\"$node\"} * 3",
           "legendFormat": "{{node}}",
           "instant": true
         }
@@ -332,7 +341,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "expr": "(count(group by (job_id) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) or vector(0)) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "instant": true
         }
       ]
@@ -340,7 +349,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Active users",
+      "title": "Known active users",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -372,7 +381,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(count by (user) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) or vector(0)",
+          "expr": "(count(group by (user) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", user!=\"\"})) or vector(0)) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "instant": true
         }
       ]
@@ -380,7 +389,7 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Active groups",
+      "title": "Known active groups",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -412,7 +421,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(count by (account) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) or vector(0)",
+          "expr": "(count(group by (account) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", account!=\"\"})) or vector(0)) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "instant": true
         }
       ]
@@ -421,6 +430,7 @@
       "id": 5,
       "type": "stat",
       "title": "Overall CPU efficiency",
+      "description": "Includes only jobs on nodes with both a CPU usage rate and a known allocation. The CPU usage total also includes jobs with an unknown allocation.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -457,7 +467,7 @@
       },
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -471,8 +481,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / (sum(eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) > 0)",
-          "legendFormat": "CPU efficiency"
+          "expr": "(sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) (eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / sum((eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
+          "legendFormat": "CPU efficiency",
+          "instant": true
         }
       ]
     },
@@ -480,6 +491,7 @@
       "id": 6,
       "type": "stat",
       "title": "CPU cores (used / alloc)",
+      "description": "Allocated is hidden if any selected job is missing its CPU allocation. Used is hidden until each job has enough samples for a rate.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -514,7 +526,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "expr": "((sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)) unless on() (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"} unless on(instance, job_id) rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]))) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "Used",
           "instant": true
         },
@@ -524,7 +536,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "expr": "((sum((eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)) unless on() (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"} unless on(instance, job_id) (eden_job_cpus_allocated{node=~\"$node\"} > 0))) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "Allocated",
           "instant": true
         }
@@ -552,7 +564,7 @@
         "overrides": []
       },
       "options": {
-        "graphMode": "area",
+        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -566,8 +578,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
-          "legendFormat": "Memory used"
+          "expr": "(sum(eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
+          "legendFormat": "Memory used",
+          "instant": true
         }
       ]
     },
@@ -688,7 +701,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($top_k, sum by ($group_by) (rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / (sum by ($group_by) (eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) > 0))",
+          "expr": "topk($top_k, sum by ($group_by) ((rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) (eden_job_cpus_allocated{node=~\"$node\"} > 0)) * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", $group_by!=\"\"}) / sum by ($group_by) (((eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval])) * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", $group_by!=\"\"}))",
           "legendFormat": "__auto"
         }
       ]
@@ -801,7 +814,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($top_k, count by ($group_by) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}))",
+          "expr": "topk($top_k, count by ($group_by) (group by ($group_by, job_id) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", $group_by!=\"\"}))) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "__auto"
         }
       ]
@@ -841,7 +854,7 @@
           "links": [
             {
               "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
-              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+              "url": "/d/eden-job-details?${node:queryparam}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
             }
           ],
           "thresholds": {
@@ -881,7 +894,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($top_k, clamp_min((eden_job_cpus_allocated{node=~\"$node\"} - rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval])), 0) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "expr": "topk($top_k, clamp_min(sum by (job_id) (((eden_job_cpus_allocated{node=~\"$node\"} > 0) - rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval])) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}), 0)) * on(job_id) group_left(user, account, job_name) topk by (job_id) (1, eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", user!=\"\"} or on(job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "#{{job_id}} {{user}} ({{account}}) — {{job_name}}",
           "instant": true
         }
@@ -909,7 +922,7 @@
           "links": [
             {
               "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
-              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+              "url": "/d/eden-job-details?${node:queryparam}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
             }
           ],
           "thresholds": {
@@ -949,7 +962,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "bottomk($top_k, (rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) / (eden_job_cpus_allocated{node=~\"$node\"} > 0)) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "expr": "bottomk($top_k, sum by (job_id) (rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) (eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / sum by (job_id) ((eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) * on(job_id) group_left(user, account, job_name) topk by (job_id) (1, eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", user!=\"\"} or on(job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "#{{job_id}} {{user}} ({{account}}) — {{job_name}}",
           "instant": true
         }
@@ -976,7 +989,7 @@
           "links": [
             {
               "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
-              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+              "url": "/d/eden-job-details?${node:queryparam}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
             }
           ]
         },
@@ -1004,7 +1017,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($top_k, rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "expr": "topk($top_k, sum by (job_id) (rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) * on(job_id) group_left(user, account, job_name) topk by (job_id) (1, eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", user!=\"\"} or on(job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "#{{job_id}} {{user}} ({{account}})"
         }
       ]
@@ -1030,7 +1043,7 @@
           "links": [
             {
               "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
-              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+              "url": "/d/eden-job-details?${node:queryparam}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
             }
           ]
         },
@@ -1058,7 +1071,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk($top_k, eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "expr": "topk($top_k, sum by (job_id) (eden_job_memory_used_bytes{node=~\"$node\"} and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) * on(job_id) group_left(user, account, job_name) topk by (job_id) (1, eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\", user!=\"\"} or on(job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "#{{job_id}} {{user}} ({{account}})"
         }
       ]
@@ -1189,6 +1202,7 @@
       "id": 21,
       "type": "table",
       "title": "All GPUs on selected node(s) — current status",
+      "description": "Job attribution follows compute processes. Multiple jobs share a card (shared), one job owns all processes (single), a process or owner could not be read (unknown), or no compute process was found (no_process). Check Slurm for reservations.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1278,7 +1292,7 @@
                     "type": "value",
                     "options": {
                       "": {
-                        "text": "idle / unassigned",
+                        "text": "-",
                         "color": "text"
                       }
                     }
@@ -1313,6 +1327,16 @@
           "expr": "(eden_gpu_memory_used_bytes{node=~\"$node\", job_id!=\"\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\"}) or on(instance, gpu) (eden_gpu_memory_used_bytes{node=~\"$node\"} * 1)",
           "format": "table",
           "instant": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "eden_gpu_attribution_info{node=~\"$node\"} * 1",
+          "format": "table",
+          "instant": true
         }
       ],
       "transformations": [
@@ -1328,6 +1352,7 @@
               "instance": true,
               "job": true,
               "uuid": true,
+              "Value #C": true,
               "partition": true
             },
             "indexByName": {
@@ -1338,11 +1363,13 @@
               "account": 4,
               "job_name": 5,
               "Value #A": 6,
-              "Value #B": 7
+              "Value #B": 7,
+              "state": 8
             },
             "renameByName": {
               "node": "Node",
               "gpu": "GPU",
+              "state": "Job attribution",
               "job_id": "Job ID",
               "user": "User",
               "account": "Group",
@@ -1561,7 +1588,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Active GPUs"
+              "options": "Attributed GPUs"
             },
             "properties": [
               {
@@ -1574,7 +1601,7 @@
               },
               {
                 "id": "noValue",
-                "value": "0"
+                "value": "-"
               }
             ]
           }
@@ -1717,7 +1744,7 @@
               "Value #E": "RAM Used",
               "Value #F": "RAM Peak",
               "Value #G": "RAM Alloc",
-              "Value #H": "Active GPUs"
+              "Value #H": "Attributed GPUs"
             }
           }
         }

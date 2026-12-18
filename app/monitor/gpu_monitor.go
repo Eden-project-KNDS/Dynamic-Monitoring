@@ -32,7 +32,6 @@ type gpuMetrics struct {
 	memoryUsedMB      uint64
 	memoryTotalMB     uint64
 	powerWatts        float64
-	jobId             string
 }
 
 type gpuMonitor struct {
@@ -104,6 +103,32 @@ func tryParseCgroupReader(r io.Reader) (string, error) {
 	return "", nil
 }
 
+func gpuOwner(processes []nvml.ProcessInfo, lookup func(uint32) (string, error)) (string, string) {
+	if len(processes) == 0 {
+		return "", "no_process"
+	}
+	var owner string
+	unknown := false
+	for _, p := range processes {
+		id, err := lookup(p.Pid)
+		if err != nil {
+			helper.ErrorLogger.Printf("Couldn't read job for PID %d: %v", p.Pid, err)
+		}
+		switch {
+		case err != nil || id == "":
+			unknown = true // Two known jobs still prove sharing, regardless of PID order.
+		case owner != "" && owner != id:
+			return "", "shared"
+		default:
+			owner = id
+		}
+	}
+	if unknown {
+		return "", "unknown"
+	}
+	return owner, "single"
+}
+
 func (m *gpuMonitor) getGpuStats() []GPUStat {
 	var gpuStats []GPUStat = make([]GPUStat, 0, m.gpuCount)
 
@@ -146,21 +171,11 @@ func (m *gpuMonitor) getGpuStats() []GPUStat {
 		} else {
 			m.metrics[i].powerWatts = float64(power) / 1000.0
 		}
+		jobID, state := "", "unknown"
 		if retPids != nvml.SUCCESS {
 			helper.ErrorLogger.Printf("Couldn't read PIDs for device index %d: %v", i, nvml.ErrorString(retPids))
-			proc = nil
-		}
-
-		for _, pid := range proc {
-			jobIdString, err := tryParseProcCgroups(pid.Pid)
-			if err != nil {
-				helper.ErrorLogger.Printf("Couldn't read job for device index %d, PID %d: %v", i, pid.Pid, err)
-				continue
-			}
-			if jobIdString != "" {
-				m.metrics[i].jobId = jobIdString
-				break
-			}
+		} else {
+			jobID, state = gpuOwner(proc, tryParseProcCgroups)
 		}
 
 		gpuStats = append(gpuStats, GPUStat{
@@ -168,7 +183,8 @@ func (m *gpuMonitor) getGpuStats() []GPUStat {
 			UUID:             uuid,
 			UtilPercent:      m.metrics[i].coreUtilPercent,
 			UtilPercentValid: retUtil == nvml.SUCCESS,
-			JobID:            m.metrics[i].jobId,
+			JobID:            jobID,
+			Attribution:      state,
 			MemoryUsed:       m.metrics[i].memoryUsedMB * 1024 * 1024, // For proper display in Grafana
 			MemoryUsedValid:  retMem == nvml.SUCCESS,
 		})

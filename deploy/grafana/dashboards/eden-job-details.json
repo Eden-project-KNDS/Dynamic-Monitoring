@@ -221,6 +221,7 @@
       "id": 2,
       "type": "stat",
       "title": "CPU efficiency",
+      "description": "Includes only jobs on nodes with both a CPU usage rate and a known allocation. The CPU usage total also includes jobs with an unknown allocation.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -257,7 +258,7 @@
       },
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -271,8 +272,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / (sum(eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) > 0)",
-          "legendFormat": "CPU efficiency"
+          "expr": "(sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) (eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / sum((eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
+          "legendFormat": "CPU efficiency",
+          "instant": true
         }
       ]
     },
@@ -280,6 +282,7 @@
       "id": 3,
       "type": "stat",
       "title": "CPU cores (used / alloc)",
+      "description": "Allocated is hidden if any selected job is missing its CPU allocation. Used is hidden until each job has enough samples for a rate.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -314,7 +317,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "expr": "((sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)) unless on() (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"} unless on(instance, job_id) rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]))) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "Used",
           "instant": true
         },
@@ -324,7 +327,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "expr": "((sum((eden_job_cpus_allocated{node=~\"$node\"} > 0) and on(instance, job_id) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)) unless on() (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"} unless on(instance, job_id) (eden_job_cpus_allocated{node=~\"$node\"} > 0))) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "Allocated",
           "instant": true
         }
@@ -352,7 +355,7 @@
         "overrides": []
       },
       "options": {
-        "graphMode": "area",
+        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -366,8 +369,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
-          "legendFormat": "Memory used"
+          "expr": "(sum(eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
+          "legendFormat": "Memory used",
+          "instant": true
         }
       ]
     },
@@ -407,7 +411,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((eden_job_memory_peak_bytes{node=~\"$node\"} or max_over_time(eden_job_memory_used_bytes{node=~\"$node\"}[$__range])) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "expr": "(sum((eden_job_memory_peak_bytes{node=~\"$node\"} or max_over_time(eden_job_memory_used_bytes{node=~\"$node\"}[$__range])) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)) and on() (min(up{job=\"eden\", node=~\"$node\"} * eden_cgroups_up or up{job=\"eden\", node=~\"$node\"} * 0) == 1)",
           "legendFormat": "Memory peak",
           "instant": true
         }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestKeyExists(t *testing.T) {
@@ -30,7 +31,7 @@ func TestGetJobId(t *testing.T) {
 }
 
 func TestParseScontrolValue(t *testing.T) {
-	input := "JobId=123 UserId=alice(1000) Account=research JobName=simulation Partition=compute"
+	input := "JobId=123 UserId=alice(1000) Account= JobName=simulation run Partition=compute"
 	tests := []struct {
 		name    string
 		key     string
@@ -38,7 +39,8 @@ func TestParseScontrolValue(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "user id with parenthesized uid", key: "UserId", want: "alice(1000)"},
-		{name: "job name", key: "JobName", want: "simulation"},
+		{name: "job name", key: "JobName", want: "simulation run"},
+		{name: "empty account", key: "Account", want: ""},
 		{name: "missing key", key: "NumCPUs", wantErr: true},
 	}
 
@@ -52,6 +54,79 @@ func TestParseScontrolValue(t *testing.T) {
 				t.Errorf("tryParseScontrolValue(%q) = %q, want %q", test.key, got, test.want)
 			}
 		})
+	}
+}
+
+func TestCgroupHealthWithoutScontrol(t *testing.T) {
+	jobs := &allJobs{root: filepath.Join(t.TempDir(), "cgroups")}
+	if _, ok := jobs.Jobs(); ok {
+		t.Fatal("missing cgroup root reported as healthy")
+	}
+	if err := os.Mkdir(jobs.root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if stats, ok := jobs.Jobs(); !ok || len(stats) != 0 {
+		t.Fatal("empty cgroup root should be healthy")
+	}
+	dir := filepath.Join(jobs.root, "job_123")
+	writeCgroupFile(t, filepath.Join(dir, "cpu.stat"), "usage_usec 42\n")
+	if stats, ok := jobs.Jobs(); ok || len(stats) != 1 || stats[0].CPUUsageUsec != 42 {
+		t.Fatal("incomplete scan must preserve valid usage and report failure")
+	}
+	writeCgroupFile(t, filepath.Join(dir, "memory.current"), "4096\n")
+	writeCgroupFile(t, filepath.Join(dir, "memory.max"), "max\n")
+	stats, ok := jobs.Jobs()
+	if !ok || len(stats) != 1 || stats[0].JobID != "123" || stats[0].CPUsAllocated != 0 {
+		t.Fatalf("scan should recover without scontrol or memory.peak: %+v", stats)
+	}
+}
+
+func TestMultiNodeAllocation(t *testing.T) {
+	for set, want := range map[string]int{"0-3,6,9-10": 7, "0-3,3-4": 0, "4-2": 0, "": 0} {
+		got := countCPUs(set)
+		if got != want {
+			t.Errorf("CPU_IDs %q: got %d local CPUs, want %d", set, got, want)
+		}
+	}
+	const output = "NodeList=n[1-2]\n   Nodes=n1 CPU_IDs=0-1 Mem=128\n   Nodes=n2 CPU_IDs=0-3 Mem=128\n"
+	for host, want := range map[string]int{"n1": 2, "n2.example": 4, "n10": 0} {
+		if got := localCPUs(output, host, 2, 6); got != want {
+			t.Errorf("host %s: got %d local CPUs, want %d", host, got, want)
+		}
+	}
+	const grouped = "NodeList=n[1-2]\n   Nodes=n[1-2] CPU_IDs=0-1 Mem=128"
+	if localCPUs(grouped, "n1", 2, 4) != 2 || localCPUs(grouped, "n1", 2, 6) != 0 {
+		t.Fatal("only accept a common allocation consistent with the job total")
+	}
+	if localCPUs("Nodes=n1 CPU_IDs=0-23", "n1", 2, 4) != 0 {
+		t.Fatal("local allocation exceeds the entire job")
+	}
+}
+
+func TestPartialJobMetadata(t *testing.T) {
+	now := time.Now()
+	first := parseJobData("42", "JobName=train lr=0.01 batch=32\nUserId=alice(1) NumNodes=1 NumCPUs=4", jobData{})
+	if !first.needsRefresh(now) || first.name != "train lr=0.01 batch=32" {
+		t.Fatalf("missing account and partition must be retried: %+v", first)
+	}
+	next := parseJobData("42", "Partition=gpu Account= NumNodes=1", first)
+	if next.needsRefresh(now) || next.cpus != 4 || next.name != first.name || next.user != "alice" {
+		t.Fatalf("partial refresh dropped known data or rejected an empty account: %+v", next)
+	}
+	multi := parseJobData("42", "NumNodes=2 NumCPUs=8", next)
+	if multi.cpus != 0 {
+		t.Fatal("a multi-node job needs local CPU IDs, not the previous single-node allocation")
+	}
+	multi = parseJobData("42", "NodeList=n[1-2]\n Nodes=n[1-2] CPU_IDs=0-3 Mem=128", multi)
+	multi.checkedAt = now
+	if multi.needsRefresh(now) || multi.cpus != 4 {
+		t.Fatalf("missing allocation did not recover: %+v", multi)
+	}
+	if !multi.needsRefresh(now.Add(time.Minute)) {
+		t.Fatal("a cached multi-node allocation must be checked again after a minute")
+	}
+	if got := parseJobData("42", "NumNodes=2 NumCPUs=6", multi); got.cpus != 0 {
+		t.Fatal("changed job total must invalidate cached CPU IDs")
 	}
 }
 
@@ -129,7 +204,7 @@ func TestReadJobStatIndependentFields(t *testing.T) {
 	}
 }
 
-func writeCgroupProcs(t *testing.T, path, content string) {
+func writeCgroupFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)

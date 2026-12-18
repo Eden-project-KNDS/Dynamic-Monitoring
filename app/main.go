@@ -31,6 +31,7 @@ func run(listenAddress string) {
 
 	gpus := monitor.NewGPUMonitor()
 	jobs := monitor.NewAllJobs()
+	s.Wg.Go(func() { jobs.Run(s.Ctx) })
 
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(exporter.NewCollector(gpus, jobs))
@@ -79,10 +80,9 @@ func main() {
 		helper.ErrorLogger.Printf("Logging to stderr instead of a file: %v", err)
 	}
 
-	// Without scontrol the monitor still serves GPU metrics. Job metrics stay empty.
 	scontrolPath, err := helper.FindScontrol()
 	if err != nil {
-		helper.ErrorLogger.Printf("Job metrics disabled: %v", err)
+		helper.ErrorLogger.Printf("Slurm metadata unavailable, using cgroups for job usage: %v", err)
 	} else {
 		helper.GeneralLogger.Printf("Using scontrol at %s", scontrolPath)
 	}
