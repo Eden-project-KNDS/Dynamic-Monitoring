@@ -1,9 +1,12 @@
 package exporter
 
 import (
+	"bytes"
+	"os"
 	"strings"
 	"testing"
 
+	helper "slurm-monitor/helper"
 	monitor "slurm-monitor/monitor"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -28,6 +31,11 @@ func TestJobMetrics(t *testing.T) {
 				MemoryCurrent: 1024,
 				MemoryPeak:    2048,
 				MemoryLimit:   0, // no limit -> no eden_job_memory_allocated_bytes
+
+				CPUUsageValid:      true,
+				MemoryCurrentValid: true,
+				MemoryPeakValid:    true,
+				MemoryLimitValid:   true,
 			},
 		},
 	}
@@ -62,5 +70,50 @@ eden_job_memory_peak_bytes{job_id="42"} 2048
 	)
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+func TestMetricValidity(t *testing.T) {
+	src := testSource{
+		gpus: []monitor.GPUStat{{Index: 0, UUID: "GPU-test", UtilPercent: 90, MemoryUsedValid: true}},
+		jobs: []monitor.JobStat{{JobID: "42", CPUUsageUsec: 1000000, MemoryCurrentValid: true, MemoryPeak: 2048, MemoryLimit: 4096}},
+	}
+
+	expected := `
+# HELP eden_gpu_memory_used_bytes GPU memory used, with the job the card is allocated to.
+# TYPE eden_gpu_memory_used_bytes gauge
+eden_gpu_memory_used_bytes{gpu="0",job_id="",uuid="GPU-test"} 0
+# HELP eden_job_memory_used_bytes Memory currently used by the job.
+# TYPE eden_job_memory_used_bytes gauge
+eden_job_memory_used_bytes{job_id="42"} 0
+`
+	err := testutil.CollectAndCompare(
+		NewCollector(src, src), strings.NewReader(expected),
+		"eden_gpu_utilization_ratio", "eden_gpu_memory_used_bytes",
+		"eden_job_cpu_usage_seconds_total", "eden_job_memory_used_bytes",
+		"eden_job_memory_peak_bytes", "eden_job_memory_allocated_bytes",
+	)
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestCollectLogsScrapeSummary(t *testing.T) {
+	var logs bytes.Buffer
+	helper.GeneralLogger.SetOutput(&logs)
+	t.Cleanup(func() { helper.GeneralLogger.SetOutput(os.Stderr) })
+
+	src := testSource{
+		gpus: []monitor.GPUStat{{Index: 0, UUID: "GPU-a"}, {Index: 1, UUID: "GPU-b"}},
+		jobs: []monitor.JobStat{{JobID: "42"}},
+	}
+	testutil.CollectAndCount(NewCollector(src, src))
+
+	got := logs.String()
+	if n := strings.Count(got, "Scrape served:"); n != 1 {
+		t.Errorf("want exactly 1 summary line per scrape, got %d:\n%s", n, got)
+	}
+	if !strings.Contains(got, "Scrape served: 2 GPUs, 1 jobs in ") {
+		t.Errorf("summary line has wrong counts:\n%s", got)
 	}
 }

@@ -2,22 +2,28 @@ package monitor
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"regexp"
+	helper "slurm-monitor/helper"
 	"strconv"
 	"strings"
+	"sync"
 )
 
+// global scontrol path
+var ScontrolPath string
+
 // tu znajdują się pliki
-const PATH string = "/sys/fs/cgroup/system.slice/slurmstepd.scope/"
-const PATTERN string = "job_"
+const (
+	PATH    string = "/sys/fs/cgroup/system.slice/slurmstepd.scope/"
+	PATTERN string = "job_"
+)
 
 type jobData struct {
 	user      string
-	node      string
 	account   string
 	partition string
 	name      string
@@ -56,56 +62,83 @@ func getJobId(folderName string) string {
 }
 
 func (jobs *allJobs) getNewJobs() {
-
+	if ScontrolPath == "" {
+		return //scontrol wasn't found at startup (logged in main)
+	}
 	entries, err := os.ReadDir(PATH)
 	if err != nil {
-		log.Println("Something went wrong when reading cgroups")
+		helper.ErrorLogger.Printf("Couldn't read cgroups at %s: %v", PATH, err)
 		return
 	}
 
 	for _, entry := range entries {
 		if entry.IsDir() && strings.HasPrefix(entry.Name(), PATTERN) && !keyExists(jobs.JobCache, getJobId(entry.Name())) {
 			jobId := getJobId(entry.Name())
-			cmd := exec.Command("/usr/local/slurm/latest/bin/scontrol", "show", "job", jobId)
+			cmd := exec.Command(ScontrolPath, "show", "job", jobId)
 			var out bytes.Buffer
 			cmd.Stdout = &out
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
 
 			err := cmd.Run()
 			if err != nil {
-				log.Printf("Error getting scrontrol data from job : %s", jobId)
+				helper.ErrorLogger.Printf("Couldn't get scontrol data for job %s: %v; stderr: %s", jobId, err, strings.TrimSpace(stderr.String()))
 				continue
 			}
 
-			meta := jobData{node: jobs.nodeName}
+			meta := jobData{}
 			output := out.String()
-			rawUser := parseScontrolValue(output, "UserId")
+			rawUser, err := tryParseScontrolValue(output, "UserId")
+			if err != nil {
+				helper.ErrorLogger.Printf("Couldn't parse scontrol UserId for job %s: %v", jobId, err)
+				continue
+			}
 
 			if idx := strings.Index(rawUser, "("); idx != -1 {
 				meta.user = rawUser[:idx]
 			} else {
 				meta.user = rawUser
 			}
-			meta.account = parseScontrolValue(output, "Account")
-			meta.partition = parseScontrolValue(output, "Partition")
-			meta.name = parseScontrolValue(output, "JobName")
-			meta.cpus, _ = strconv.Atoi(parseScontrolValue(output, "NumCPUs"))
+			meta.account, err = tryParseScontrolValue(output, "Account")
+			if err != nil {
+				helper.ErrorLogger.Printf("Couldn't parse scontrol Account for job %s: %v", jobId, err)
+				continue
+			}
+			meta.partition, err = tryParseScontrolValue(output, "Partition")
+			if err != nil {
+				helper.ErrorLogger.Printf("Couldn't parse scontrol Partition for job %s: %v", jobId, err)
+				continue
+			}
+			meta.name, err = tryParseScontrolValue(output, "JobName")
+			if err != nil {
+				helper.ErrorLogger.Printf("Couldn't parse scontrol JobName for job %s: %v", jobId, err)
+				continue
+			}
+			cpus, err := tryParseScontrolValue(output, "NumCPUs")
+			if err != nil {
+				helper.ErrorLogger.Printf("Couldn't parse scontrol NumCPUs for job %s: %v", jobId, err)
+				continue
+			}
+			meta.cpus, err = strconv.Atoi(cpus)
+			if err != nil {
+				helper.ErrorLogger.Printf("Couldn't parse scontrol NumCPUs %q for job %s: %v", cpus, jobId, err)
+				continue
+			}
 
 			jobs.JobCache[jobId] = meta
 			jobs.JobMetrics[jobId] = cpuMetrics{}
 
-			fmt.Printf("Found new job: %s USER: %s ACCOUNT: %s PARTITION: %s NAME: %s CPUS: %d\n",
+			helper.GeneralLogger.Printf("Found new job: %s USER: %s ACCOUNT: %s PARTITION: %s NAME: %s CPUS: %d\n",
 				jobId, meta.user, meta.account, meta.partition, meta.name, meta.cpus)
 		}
 	}
-
 }
 
 func (jobs *allJobs) clearOldJobs() {
-
-	for jobId, _ := range jobs.JobCache {
+	for jobId := range jobs.JobCache {
 		_, err := os.Stat(PATH + PATTERN + jobId)
 		if err != nil { // file doesn't exist -> clearing maps
-			fmt.Printf("Job %s is not longer valid\n", jobId)
+			helper.GeneralLogger.Printf("Job %s is not longer valid\n", jobId)
 			delete(jobs.JobMetrics, jobId)
 			delete(jobs.JobCache, jobId)
 		}
@@ -113,51 +146,122 @@ func (jobs *allJobs) clearOldJobs() {
 }
 
 // parseScontrolValue wyciąga wartość klucza w formacie Key=Value z wyjścia scontrol
-func parseScontrolValue(input, key string) string {
+func tryParseScontrolValue(input, key string) (string, error) {
 	re := regexp.MustCompile(fmt.Sprintf(`\b%s=([^\s]+)`, regexp.QuoteMeta(key)))
 	matches := re.FindStringSubmatch(input)
 	if len(matches) > 1 {
-		return matches[1]
+		return matches[1], nil
 	}
-	return "unknown"
+	return "", fmt.Errorf("Couldn't find key `%s`", key)
 }
 
-// readUint reads a cgroup file that holds a single number, e.g. memory.current.
-// A missing file (e.g. memory.peak on kernels < 5.19) gives 0.
-func readUint(path string) uint64 {
+// tryReadCGroupsAsUint reads a cgroup file that holds a single number, e.g. memory.current.
+// A missing file (e.g. memory.peak on kernels < 5.19) returns an error.
+func tryReadCGroupsAsUint(path string) (uint64, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("Couldn't read the file at the path `%s`: %w", path, err)
 	}
-	value, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	raw := strings.TrimSpace(string(data))
+	value, err := strconv.ParseUint(raw, 10, 64)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("Couldn't parse the input %q at `%s` as a uint: %w", raw, path, err)
 	}
-	return value
+	return value, nil
 }
 
-// readStatValue reads one "key value" line from a cgroup file such as cpu.stat.
-func readStatValue(path, key string) uint64 {
+// tryReadMemoryLimit reads memory.max. cgroup v2 writes "max" when the job has no
+// memory limit; that is returned as 0, which the exporter treats as "no limit".
+func tryReadMemoryLimit(path string) (uint64, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("couldn't read the file at the path `%s`: %w", path, err)
+	}
+	raw := strings.TrimSpace(string(data))
+	if raw == "max" {
+		return 0, nil
+	}
+	value, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("couldn't parse the input %q at `%s` as a uint: %w", raw, path, err)
+	}
+	return value, nil
+}
+
+// peakMissingOnce logs a missing memory.peak file (Linux kernels < 5.19) only once.
+var peakMissingOnce sync.Once
+
+// tryReadStatValue reads one "key value" line from a cgroup file such as cpu.stat.
+func tryReadStatValue(path, key string) (uint64, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, fmt.Errorf("Couldn't read file at `%s`: %w", path, err)
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[0] == key {
-			value, _ := strconv.ParseUint(fields[1], 10, 64)
-			return value
+			value, err := strconv.ParseUint(fields[1], 10, 64)
+			if err != nil {
+				return 0, fmt.Errorf("Couldn't parse value %q for key `%s` at `%s`: %w", fields[1], key, path, err)
+			}
+			return value, nil
 		}
 	}
-	return 0
+	return 0, fmt.Errorf("Didn't find key `%s` at path `%s`", key, path)
+}
+
+func readJobStat(jobId string, meta jobData, dir string) JobStat {
+	dirMemoryCurrent := dir + "memory.current"
+	memoryCurrent, memoryCurrentErr := tryReadCGroupsAsUint(dirMemoryCurrent)
+	if memoryCurrentErr != nil {
+		helper.ErrorLogger.Printf("Couldn't read memory.current for job %s: %v", jobId, memoryCurrentErr)
+	}
+
+	dirMemoryPeak := dir + "memory.peak"
+	memoryPeak, memoryPeakErr := tryReadCGroupsAsUint(dirMemoryPeak)
+	if errors.Is(memoryPeakErr, os.ErrNotExist) {
+		peakMissingOnce.Do(func() {
+			helper.GeneralLogger.Printf("memory.peak is missing (Linux kernel < 5.19?), peak memory won't be exported: %v", memoryPeakErr)
+		})
+	} else if memoryPeakErr != nil {
+		helper.ErrorLogger.Printf("Couldn't read memory.peak for job %s: %v", jobId, memoryPeakErr)
+	}
+
+	dirMemoryMax := dir + "memory.max"
+	memoryMax, memoryMaxErr := tryReadMemoryLimit(dirMemoryMax)
+	if memoryMaxErr != nil {
+		helper.ErrorLogger.Printf("Couldn't read memory.max for job %s: %v", jobId, memoryMaxErr)
+	}
+
+	dirCPUStat := dir + "cpu.stat"
+	cpuUsage, cpuUsageErr := tryReadStatValue(dirCPUStat, "usage_usec")
+	if cpuUsageErr != nil {
+		helper.ErrorLogger.Printf("Couldn't read cpu.stat usage_usec for job %s: %v", jobId, cpuUsageErr)
+	}
+
+	return JobStat{
+		JobID:         jobId,
+		User:          meta.user,
+		Account:       meta.account,
+		Partition:     meta.partition,
+		Name:          meta.name,
+		CPUsAllocated: meta.cpus,
+		CPUUsageUsec:  cpuUsage,
+		MemoryCurrent: memoryCurrent,
+		MemoryPeak:    memoryPeak,
+		MemoryLimit:   memoryMax,
+
+		CPUUsageValid:      cpuUsageErr == nil,
+		MemoryCurrentValid: memoryCurrentErr == nil,
+		MemoryPeakValid:    memoryPeakErr == nil,
+		MemoryLimitValid:   memoryMaxErr == nil,
+	}
 }
 
 // Jobs returns the jobs found by the discovery loop, with usage read from cgroup right now (on every scrape).
 func (jobs *allJobs) Jobs() []JobStat {
-
 	jobs.getNewJobs()
 	jobs.clearOldJobs()
-	fmt.Printf("Size of JobCache : %d\n", len(jobs.JobCache))
 
 	stats := make([]JobStat, 0, len(jobs.JobCache))
 	for jobId, meta := range jobs.JobCache {
@@ -165,27 +269,14 @@ func (jobs *allJobs) Jobs() []JobStat {
 		if _, err := os.Stat(dir); err != nil {
 			continue // the job has just ended, the loop will remove it soon
 		}
-
-		stats = append(stats, JobStat{
-			JobID:         jobId,
-			User:          meta.user,
-			Account:       meta.account,
-			Partition:     meta.partition,
-			Name:          meta.name,
-			CPUsAllocated: meta.cpus,
-			CPUUsageUsec:  readStatValue(dir+"cpu.stat", "usage_usec"),
-			MemoryCurrent: readUint(dir + "memory.current"),
-			MemoryPeak:    readUint(dir + "memory.peak"),
-			MemoryLimit:   readUint(dir + "memory.max"),
-		})
+		stats = append(stats, readJobStat(jobId, meta, dir))
 	}
 	return stats
 }
 
 // key is job_id number to search for a dir need to add PATTERN
-func NewAllJobs(nodeName string) *allJobs {
+func NewAllJobs() *allJobs {
 	return &allJobs{
-		nodeName:   nodeName,
 		JobCache:   make(map[string]jobData),
 		JobMetrics: make(map[string]cpuMetrics),
 	}

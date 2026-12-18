@@ -1,18 +1,19 @@
 [Unit]
 Description=Slurm GPU & CPU Resource Monitor
-After=network.target slurmd.service
+Documentation=https://github.com/Eden-project-KNDS/Dynamic-Monitoring
+After=network.target remote-fs.target slurmd.service
 
 [Service]
 Type=simple
+LogsDirectory=slurm-monitor
 
-# Wczytanie pliku ze zmiennymi (NODE_NAME i LISTEN_ADDRESS)
+# Wczytanie pliku ze zmiennymi (LISTEN_ADDRESS)
 EnvironmentFile=/etc/slurm-monitor/config.env
 
 # Przekazanie zmiennych jako argumenty pozycyjne (kolejność ma kluczowe znaczenie!)
-ExecStart=/usr/local/bin/slurm-monitor ${NODE_NAME} ${LISTEN_ADDRESS}
+ExecStart=/usr/local/bin/slurm-monitor ${LISTEN_ADDRESS}
 
-User=root
-Group=root
+DynamicUser=yes
 
 Restart=always
 RestartSec=5

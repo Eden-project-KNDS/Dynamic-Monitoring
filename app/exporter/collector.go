@@ -1,9 +1,10 @@
 package exporter
 
 import (
-	"strconv"
-
+	helper "slurm-monitor/helper"
 	monitor "slurm-monitor/monitor"
+	"strconv"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -86,31 +87,42 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- jobMemoryAllocatedDesc
 }
 
+// Collect runs on every scrape and logs one summary line per scrape
 func (c *Collector) Collect(ch chan<- prometheus.Metric) {
-	c.collectGPUs(ch)
-	c.collectJobs(ch)
+	start := time.Now()
+	gpuCount := c.collectGPUs(ch)
+	jobCount := c.collectJobs(ch)
+	helper.GeneralLogger.Printf("Scrape served: %d GPUs, %d jobs in %s",
+		gpuCount, jobCount, time.Since(start).Round(time.Microsecond))
 }
 
-func (c *Collector) collectGPUs(ch chan<- prometheus.Metric) {
-	for _, g := range c.gpus.GPUs() {
-		ch <- prometheus.MustNewConstMetric(
-			gpuUtilizationDesc,
-			prometheus.GaugeValue,
-			float64(g.UtilPercent)/100,
-			strconv.Itoa(g.Index), g.UUID, g.JobID,
-		)
+func (c *Collector) collectGPUs(ch chan<- prometheus.Metric) int {
+	gpus := c.gpus.GPUs()
+	for _, g := range gpus {
+		if g.UtilPercentValid {
+			ch <- prometheus.MustNewConstMetric(
+				gpuUtilizationDesc,
+				prometheus.GaugeValue,
+				float64(g.UtilPercent)/100,
+				strconv.Itoa(g.Index), g.UUID, g.JobID,
+			)
+		}
 
-		ch <- prometheus.MustNewConstMetric(
-			gpuMemoryUsedDesc,
-			prometheus.GaugeValue,
-			float64(g.MemoryUsed),
-			strconv.Itoa(g.Index), g.UUID, g.JobID,
-		)
+		if g.MemoryUsedValid {
+			ch <- prometheus.MustNewConstMetric(
+				gpuMemoryUsedDesc,
+				prometheus.GaugeValue,
+				float64(g.MemoryUsed),
+				strconv.Itoa(g.Index), g.UUID, g.JobID,
+			)
+		}
 	}
+	return len(gpus)
 }
 
-func (c *Collector) collectJobs(ch chan<- prometheus.Metric) {
-	for _, j := range c.jobs.Jobs() {
+func (c *Collector) collectJobs(ch chan<- prometheus.Metric) int {
+	jobs := c.jobs.Jobs()
+	for _, j := range jobs {
 		ch <- prometheus.MustNewConstMetric(
 			jobInfoDesc,
 			prometheus.GaugeValue,
@@ -118,12 +130,14 @@ func (c *Collector) collectJobs(ch chan<- prometheus.Metric) {
 			j.JobID, j.User, j.Account, j.Partition, j.Name,
 		)
 
-		ch <- prometheus.MustNewConstMetric(
-			jobCPUUsageDesc,
-			prometheus.CounterValue,
-			float64(j.CPUUsageUsec)/1e6, // microseconds -> seconds
-			j.JobID,
-		)
+		if j.CPUUsageValid {
+			ch <- prometheus.MustNewConstMetric(
+				jobCPUUsageDesc,
+				prometheus.CounterValue,
+				float64(j.CPUUsageUsec)/1e6, // microseconds -> seconds
+				j.JobID,
+			)
+		}
 
 		ch <- prometheus.MustNewConstMetric(
 			jobCPUsAllocatedDesc,
@@ -132,15 +146,17 @@ func (c *Collector) collectJobs(ch chan<- prometheus.Metric) {
 			j.JobID,
 		)
 
-		ch <- prometheus.MustNewConstMetric(
-			jobMemoryUsedDesc,
-			prometheus.GaugeValue,
-			float64(j.MemoryCurrent),
-			j.JobID,
-		)
+		if j.MemoryCurrentValid {
+			ch <- prometheus.MustNewConstMetric(
+				jobMemoryUsedDesc,
+				prometheus.GaugeValue,
+				float64(j.MemoryCurrent),
+				j.JobID,
+			)
+		}
 
-		// 0 means the kernel has no memory.peak (< 5.19); Grafana can use max_over_time(memory_used) instead.
-		if j.MemoryPeak > 0 {
+		// If memory.peak is unavailable, Grafana can use max_over_time(memory_used) instead.
+		if j.MemoryPeakValid {
 			ch <- prometheus.MustNewConstMetric(
 				jobMemoryPeakDesc,
 				prometheus.GaugeValue,
@@ -150,7 +166,7 @@ func (c *Collector) collectJobs(ch chan<- prometheus.Metric) {
 		}
 
 		// No limit means nothing was reserved, so there is nothing to report.
-		if j.MemoryLimit > 0 {
+		if j.MemoryLimitValid && j.MemoryLimit > 0 {
 			ch <- prometheus.MustNewConstMetric(
 				jobMemoryAllocatedDesc,
 				prometheus.GaugeValue,
@@ -159,4 +175,5 @@ func (c *Collector) collectJobs(ch chan<- prometheus.Metric) {
 			)
 		}
 	}
+	return len(jobs)
 }

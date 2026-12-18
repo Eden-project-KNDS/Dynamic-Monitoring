@@ -1,8 +1,9 @@
 {
   "uid": "eden-jobs",
-  "title": "Eden jobs",
+  "title": "Eden — Cluster & Jobs Overview",
   "schemaVersion": 39,
   "version": 1,
+  "editable": true,
   "time": {
     "from": "now-1h",
     "to": "now"
@@ -11,11 +12,239 @@
   "tags": [
     "eden"
   ],
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "eden"
+      ],
+      "targetBlank": false,
+      "title": "Eden Dashboards",
+      "type": "dashboards"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "node",
+        "label": "Node",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(up{job=\"eden\"}, node)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "account",
+        "label": "Group",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(eden_job_info{node=~\"$node\"}, account)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "partition",
+        "label": "Partition",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(eden_job_info{node=~\"$node\", account=~\"$account\"}, partition)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "user",
+        "label": "User",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\"}, user)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "job_id",
+        "label": "Job ID",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\"}, job_id)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "group_by",
+        "label": "Group by",
+        "type": "custom",
+        "query": "Group (account) : account, User : user, Partition : partition, Node : node",
+        "includeAll": false,
+        "multi": false,
+        "options": [
+          {
+            "selected": true,
+            "text": "Group (account)",
+            "value": "account"
+          },
+          {
+            "selected": false,
+            "text": "User",
+            "value": "user"
+          },
+          {
+            "selected": false,
+            "text": "Partition",
+            "value": "partition"
+          },
+          {
+            "selected": false,
+            "text": "Node",
+            "value": "node"
+          }
+        ],
+        "current": {
+          "selected": true,
+          "text": "Group (account)",
+          "value": "account"
+        }
+      },
+      {
+        "name": "top_k",
+        "label": "Top N",
+        "type": "custom",
+        "query": "5, 10, 15, 25, 50",
+        "includeAll": false,
+        "multi": false,
+        "options": [
+          {
+            "selected": false,
+            "text": "5",
+            "value": "5"
+          },
+          {
+            "selected": true,
+            "text": "10",
+            "value": "10"
+          },
+          {
+            "selected": false,
+            "text": "15",
+            "value": "15"
+          },
+          {
+            "selected": false,
+            "text": "25",
+            "value": "25"
+          },
+          {
+            "selected": false,
+            "text": "50",
+            "value": "50"
+          }
+        ],
+        "current": {
+          "selected": true,
+          "text": "10",
+          "value": "10"
+        }
+      }
+    ]
+  },
   "panels": [
     {
       "id": 1,
       "type": "stat",
-      "title": "Running jobs",
+      "title": "Exporter status",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -23,33 +252,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "count(eden_job_info) or vector(0)",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "type": "stat",
-      "title": "Exporter up",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 6,
-        "y": 0,
-        "w": 6,
+        "w": 3,
         "h": 4
       },
       "fieldConfig": {
@@ -72,6 +275,15 @@
         },
         "overrides": []
       },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
         {
           "refId": "A",
@@ -79,16 +291,136 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "up{job=\"eden\"}",
+          "expr": "up{job=\"eden\", node=~\"$node\"}",
           "legendFormat": "{{node}}",
           "instant": true
         }
       ]
     },
     {
+      "id": 2,
+      "type": "stat",
+      "title": "Running jobs",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "instant": true
+        }
+      ]
+    },
+    {
       "id": 3,
-      "type": "table",
-      "title": "Jobs",
+      "type": "stat",
+      "title": "Active users",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(count by (user) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) or vector(0)",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Active groups",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(count by (account) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})) or vector(0)",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Overall CPU efficiency",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -96,70 +428,40 @@
       "gridPos": {
         "x": 12,
         "y": 0,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "eden_job_info",
-          "format": "table",
-          "instant": true
-        }
-      ],
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "Value": true,
-              "__name__": true,
-              "instance": true,
-              "job": true
-            },
-            "indexByName": {
-              "job_id": 0,
-              "user": 1,
-              "account": 2,
-              "partition": 3,
-              "job_name": 4,
-              "node": 5
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": 4,
-      "type": "timeseries",
-      "title": "CPU efficiency (used / allocated)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 8,
-        "w": 12,
-        "h": 8
+        "w": 4,
+        "h": 4
       },
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
           "min": 0,
-          "max": 1
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.3
+              },
+              {
+                "color": "green",
+                "value": 0.6
+              }
+            ]
+          }
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
         }
       },
       "targets": [
@@ -169,35 +471,40 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(eden_job_cpu_usage_seconds_total[1m]) / eden_job_cpus_allocated",
-          "legendFormat": "job {{job_id}}"
+          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / (sum(eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) > 0)",
+          "legendFormat": "CPU efficiency"
         }
       ]
     },
     {
-      "id": 5,
-      "type": "timeseries",
-      "title": "CPU cores: used vs allocated",
+      "id": 6,
+      "type": "stat",
+      "title": "CPU cores (used / alloc)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
-        "y": 8,
-        "w": 12,
-        "h": 8
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "decimals": 1
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
         }
       },
       "targets": [
@@ -207,8 +514,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(eden_job_cpu_usage_seconds_total[1m])",
-          "legendFormat": "job {{job_id}} used"
+          "expr": "sum(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "legendFormat": "Used",
+          "instant": true
         },
         {
           "refId": "B",
@@ -216,24 +524,25 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "eden_job_cpus_allocated",
-          "legendFormat": "job {{job_id}} allocated"
+          "expr": "sum(eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "legendFormat": "Allocated",
+          "instant": true
         }
       ]
     },
     {
-      "id": 6,
-      "type": "timeseries",
-      "title": "Memory used per job",
+      "id": 7,
+      "type": "stat",
+      "title": "Total memory used",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 16,
-        "w": 12,
-        "h": 8
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
       },
       "fieldConfig": {
         "defaults": {
@@ -243,9 +552,11 @@
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
         }
       },
       "targets": [
@@ -255,31 +566,91 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "eden_job_memory_used_bytes",
-          "legendFormat": "job {{job_id}}"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max_over_time(eden_job_memory_used_bytes[$__range])",
-          "legendFormat": "job {{job_id}} peak"
+          "expr": "sum(eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left() eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) or vector(0)",
+          "legendFormat": "Memory used"
         }
       ]
     },
     {
-      "id": 7,
+      "id": 8,
+      "type": "row",
+      "title": "Aggregated Usage by ${group_by:text}",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
       "type": "timeseries",
-      "title": "GPU utilization",
+      "title": "CPU cores used by ${group_by:text}",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 20,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "topk($top_k, sum by ($group_by) (rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}))",
+          "legendFormat": "__auto"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "CPU efficiency by ${group_by:text}",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 5,
         "w": 12,
         "h": 8
       },
@@ -287,14 +658,27 @@
         "defaults": {
           "unit": "percentunit",
           "min": 0,
-          "max": 1
+          "softMax": 1,
+          "custom": {
+            "fillOpacity": 10
+          }
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
         }
       },
       "targets": [
@@ -304,8 +688,1038 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "eden_gpu_utilization_ratio",
-          "legendFormat": "GPU {{gpu}} job {{job_id}}"
+          "expr": "topk($top_k, sum by ($group_by) (rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) / (sum by ($group_by) (eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}) > 0))",
+          "legendFormat": "__auto"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Memory used by ${group_by:text}",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 20,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "topk($top_k, sum by ($group_by) (eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}))",
+          "legendFormat": "__auto"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Running jobs by ${group_by:text}",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "fillOpacity": 25,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "topk($top_k, count by ($group_by) (eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}))",
+          "legendFormat": "__auto"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "Top $top_k Jobs & Resource Waste",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "bargauge",
+      "title": "Top $top_k jobs — Wasted CPU cores (allocated − used)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 2,
+          "links": [
+            {
+              "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
+              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 2
+              },
+              {
+                "color": "red",
+                "value": 8
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "topk($top_k, clamp_min((eden_job_cpus_allocated{node=~\"$node\"} - rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval])), 0) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "legendFormat": "#{{job_id}} {{user}} ({{account}}) — {{job_name}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "bargauge",
+      "title": "Bottom $top_k jobs — Lowest CPU efficiency",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "links": [
+            {
+              "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
+              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.3
+              },
+              {
+                "color": "green",
+                "value": 0.6
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "bottomk($top_k, (rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) / (eden_job_cpus_allocated{node=~\"$node\"} > 0)) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "legendFormat": "#{{job_id}} {{user}} ({{account}}) — {{job_name}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Top $top_k jobs — CPU cores used",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "links": [
+            {
+              "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
+              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "topk($top_k, rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "legendFormat": "#{{job_id}} {{user}} ({{account}})"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Top $top_k jobs — Memory used",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "links": [
+            {
+              "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
+              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "topk($top_k, eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "legendFormat": "#{{job_id}} {{user}} ({{account}})"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "GPU Monitoring",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "GPU utilization (filtered jobs)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "links": [
+            {
+              "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
+              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "eden_gpu_utilization_ratio{node=~\"$node\", job_id!=\"\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "legendFormat": "{{node}} GPU {{gpu}} — #{{job_id}} {{user}} ({{account}})"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "GPU memory used (filtered jobs)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "links": [
+            {
+              "title": "Inspect job #${__field.labels.job_id} (${__field.labels.user})",
+              "url": "/d/eden-job-details?var-node=${__field.labels.node}&var-job_id=${__field.labels.job_id}&${__url_time_range}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "eden_gpu_memory_used_bytes{node=~\"$node\", job_id!=\"\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "legendFormat": "{{node}} GPU {{gpu}} — #{{job_id}} {{user}} ({{account}})"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "table",
+      "title": "All GPUs on selected node(s) — current status",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 24,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Utilization"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "gradient"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 0.2
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GPU Memory"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Job ID"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "idle / unassigned",
+                        "color": "text"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(eden_gpu_utilization_ratio{node=~\"$node\", job_id!=\"\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\"}) or on(instance, gpu) (eden_gpu_utilization_ratio{node=~\"$node\"} * 1)",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(eden_gpu_memory_used_bytes{node=~\"$node\", job_id!=\"\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\"}) or on(instance, gpu) (eden_gpu_memory_used_bytes{node=~\"$node\"} * 1)",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "instance": true,
+              "job": true,
+              "uuid": true,
+              "partition": true
+            },
+            "indexByName": {
+              "node": 0,
+              "gpu": 1,
+              "job_id": 2,
+              "user": 3,
+              "account": 4,
+              "job_name": 5,
+              "Value #A": 6,
+              "Value #B": 7
+            },
+            "renameByName": {
+              "node": "Node",
+              "gpu": "GPU",
+              "job_id": "Job ID",
+              "user": "User",
+              "account": "Group",
+              "job_name": "Job Name",
+              "Value #A": "Utilization",
+              "Value #B": "GPU Memory"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "row",
+      "title": "Active Jobs Table",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Jobs",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Job ID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Inspect job #${__value.raw}",
+                    "url": "/d/eden-job-details?var-node=${__data.fields.Node}&var-job_id=${__value.raw}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "User"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Filter overview by user ${__value.raw}",
+                    "url": "/d/eden-jobs?var-user=${__value.raw}&var-group_by=user&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Group"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Filter overview by group ${__value.raw}",
+                    "url": "/d/eden-jobs?var-account=${__value.raw}&var-group_by=user&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU Used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU Alloc"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU Eff."
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "gradient"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 0.3
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.6
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RAM Used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RAM Peak"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RAM Alloc"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "noValue",
+                "value": "no limit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Active GPUs"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "noValue",
+                "value": "0"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "enablePagination": true
+        },
+        "sortBy": [
+          {
+            "displayName": "CPU Alloc",
+            "desc": true
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"} * 1",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "eden_job_cpus_allocated{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(rate(eden_job_cpu_usage_seconds_total{node=~\"$node\"}[$__rate_interval]) / (eden_job_cpus_allocated{node=~\"$node\"} > 0)) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "eden_job_memory_used_bytes{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(eden_job_memory_peak_bytes{node=~\"$node\"} or max_over_time(eden_job_memory_used_bytes{node=~\"$node\"}[$__range])) * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "eden_job_memory_allocated_bytes{node=~\"$node\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"}",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "H",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count by (instance, job, node, job_id, user, account, partition, job_name) (eden_gpu_utilization_ratio{node=~\"$node\", job_id!=\"\"} * on(instance, job_id) group_left(user, account, partition, job_name) eden_job_info{node=~\"$node\", account=~\"$account\", partition=~\"$partition\", user=~\"$user\", job_id=~\"$job_id\"})",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "instance": true,
+              "job": true,
+              "Value #A": true
+            },
+            "indexByName": {
+              "job_id": 0,
+              "user": 1,
+              "account": 2,
+              "partition": 3,
+              "job_name": 4,
+              "node": 5,
+              "Value #B": 6,
+              "Value #C": 7,
+              "Value #D": 8,
+              "Value #E": 9,
+              "Value #F": 10,
+              "Value #G": 11,
+              "Value #H": 12
+            },
+            "renameByName": {
+              "job_id": "Job ID",
+              "user": "User",
+              "account": "Group",
+              "partition": "Partition",
+              "job_name": "Job Name",
+              "node": "Node",
+              "Value #B": "CPU Used",
+              "Value #C": "CPU Alloc",
+              "Value #D": "CPU Eff.",
+              "Value #E": "RAM Used",
+              "Value #F": "RAM Peak",
+              "Value #G": "RAM Alloc",
+              "Value #H": "Active GPUs"
+            }
+          }
         }
       ]
     }

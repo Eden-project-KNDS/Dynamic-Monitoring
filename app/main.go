@@ -3,40 +3,34 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
-	"slurm-monitor/exporter"
-	monitor "slurm-monitor/monitor"
-	"slurm-monitor/synchronization"
 	"time"
+
+	"slurm-monitor/exporter"
+	helper "slurm-monitor/helper"
+	monitor "slurm-monitor/monitor"
+
+	"slurm-monitor/synchronization"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func usage(program string) {
-	fmt.Printf("Program %s takes 2 arg, node name and port\n  How to run: ./%s node_name port", program, program)
-
+	fmt.Printf("Program %s takes 1 arg, port\n  How to run: ./%s port", program, program)
 }
 
-func main() {
-
-	if len(os.Args) != 3 {
-		usage(os.Args[0])
-		return
-	}
-
-	node := os.Args[1]
-	listenAddress := ":" + os.Args[2]
+func run(listenAddress string) {
 
 	// s is shared by all goroutines, so they stop together on SIGINT or SIGTERM.
 	s, stop := synchronization.CreateSignalHandling()
 	defer stop()
 
-	fmt.Printf("Start\n")
+	helper.GeneralLogger.Printf("Start\n")
+
 	gpus := monitor.NewGPUMonitor()
-	jobs := monitor.NewAllJobs(node)
+	jobs := monitor.NewAllJobs()
 
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(exporter.NewCollector(gpus, jobs))
@@ -49,19 +43,19 @@ func main() {
 	go func() {
 		defer s.Wg.Done()
 		<-s.Ctx.Done()
-		fmt.Println("\nStopping monitor")
+		helper.GeneralLogger.Println("\nStopping monitor")
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
-			log.Printf("Error shutting down http server: %v", err)
+			helper.ErrorLogger.Printf("Error shutting down http server: %v", err)
 		}
 	}()
 
 	// On a server error (e.g. port in use) stop the program the same way as on a signal.
 	serverErr := srv.ListenAndServe()
 	if serverErr != http.ErrServerClosed {
-		log.Printf("HTTP server error: %v", serverErr)
+		helper.ErrorLogger.Printf("HTTP server error: %v", serverErr)
 		stop()
 	}
 
@@ -72,4 +66,28 @@ func main() {
 	if serverErr != http.ErrServerClosed {
 		os.Exit(1)
 	}
+}
+
+func main() {
+
+	if len(os.Args) != 2 {
+		usage(os.Args[0])
+		return
+	}
+	// Log to a file. If that fails, keep logging to stderr
+	if err := helper.InitLogger(); err != nil {
+		helper.ErrorLogger.Printf("Logging to stderr instead of a file: %v", err)
+	}
+
+	// Without scontrol the monitor still serves GPU metrics. Job metrics stay empty.
+	scontrolPath, err := helper.FindScontrol()
+	if err != nil {
+		helper.ErrorLogger.Printf("Job metrics disabled: %v", err)
+	} else {
+		helper.GeneralLogger.Printf("Using scontrol at %s", scontrolPath)
+	}
+	monitor.ScontrolPath = scontrolPath
+
+	listenAddress := ":" + os.Args[1]
+	run(listenAddress)
 }
