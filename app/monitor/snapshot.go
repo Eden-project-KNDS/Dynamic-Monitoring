@@ -5,7 +5,8 @@ type GPUStat struct {
 	Index       int
 	UUID        string
 	UtilPercent uint32 // 0-100
-	JobID       string // "" = card not allocated to any job
+	JobID       string // Set only when all compute processes belong to one job.
+	Attribution string // single, shared, unknown or no_process
 	MemoryUsed  uint64
 
 	UtilPercentValid bool

@@ -14,26 +14,33 @@ type GPUSource interface {
 	GPUs() []monitor.GPUStat
 }
 
-// JobSource is anything that can tell us which jobs run on this node and what they use.
+// JobSource returns local job readings and whether the cgroup scan succeeded.
 type JobSource interface {
-	Jobs() []monitor.JobStat
+	Jobs() ([]monitor.JobStat, bool)
 }
 
 var (
 	gpuLabels = []string{"gpu", "uuid", "job_id"}
 	jobLabels = []string{"job_id"}
 
+	gpuAttributionDesc = prometheus.NewDesc(
+		"eden_gpu_attribution_info", "GPU job attribution from compute processes.",
+		[]string{"gpu", "uuid", "state"}, nil,
+	)
 	gpuUtilizationDesc = prometheus.NewDesc(
 		"eden_gpu_utilization_ratio",
-		"GPU utilization (0-1), with the job the card is allocated to.",
+		"GPU utilization (0-1), with job ID when known.",
 		gpuLabels, nil,
 	)
 	gpuMemoryUsedDesc = prometheus.NewDesc(
 		"eden_gpu_memory_used_bytes",
-		"GPU memory used, with the job the card is allocated to.",
+		"GPU memory used, with job ID when known.",
 		gpuLabels, nil,
 	)
 
+	cgroupsUpDesc = prometheus.NewDesc(
+		"eden_cgroups_up", "Whether the job cgroup scan succeeded.", nil, nil,
+	)
 	jobInfoDesc = prometheus.NewDesc(
 		"eden_job_info",
 		"Job description from Slurm (value is always 1).",
@@ -77,8 +84,10 @@ func NewCollector(gpus GPUSource, jobs JobSource) *Collector {
 }
 
 func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- gpuAttributionDesc
 	ch <- gpuUtilizationDesc
 	ch <- gpuMemoryUsedDesc
+	ch <- cgroupsUpDesc
 	ch <- jobInfoDesc
 	ch <- jobCPUUsageDesc
 	ch <- jobCPUsAllocatedDesc
@@ -99,12 +108,14 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 func (c *Collector) collectGPUs(ch chan<- prometheus.Metric) int {
 	gpus := c.gpus.GPUs()
 	for _, g := range gpus {
+		index := strconv.Itoa(g.Index)
+		ch <- prometheus.MustNewConstMetric(gpuAttributionDesc, prometheus.GaugeValue, 1, index, g.UUID, g.Attribution)
 		if g.UtilPercentValid {
 			ch <- prometheus.MustNewConstMetric(
 				gpuUtilizationDesc,
 				prometheus.GaugeValue,
 				float64(g.UtilPercent)/100,
-				strconv.Itoa(g.Index), g.UUID, g.JobID,
+				index, g.UUID, g.JobID,
 			)
 		}
 
@@ -113,7 +124,7 @@ func (c *Collector) collectGPUs(ch chan<- prometheus.Metric) int {
 				gpuMemoryUsedDesc,
 				prometheus.GaugeValue,
 				float64(g.MemoryUsed),
-				strconv.Itoa(g.Index), g.UUID, g.JobID,
+				index, g.UUID, g.JobID,
 			)
 		}
 	}
@@ -121,7 +132,13 @@ func (c *Collector) collectGPUs(ch chan<- prometheus.Metric) int {
 }
 
 func (c *Collector) collectJobs(ch chan<- prometheus.Metric) int {
-	jobs := c.jobs.Jobs()
+	jobs, ok := c.jobs.Jobs()
+	up := 0.0
+	if ok {
+		up = 1
+	}
+	ch <- prometheus.MustNewConstMetric(cgroupsUpDesc, prometheus.GaugeValue, up)
+
 	for _, j := range jobs {
 		ch <- prometheus.MustNewConstMetric(
 			jobInfoDesc,
@@ -139,12 +156,14 @@ func (c *Collector) collectJobs(ch chan<- prometheus.Metric) int {
 			)
 		}
 
-		ch <- prometheus.MustNewConstMetric(
-			jobCPUsAllocatedDesc,
-			prometheus.GaugeValue,
-			float64(j.CPUsAllocated),
-			j.JobID,
-		)
+		if j.CPUsAllocated > 0 {
+			ch <- prometheus.MustNewConstMetric(
+				jobCPUsAllocatedDesc,
+				prometheus.GaugeValue,
+				float64(j.CPUsAllocated),
+				j.JobID,
+			)
+		}
 
 		if j.MemoryCurrentValid {
 			ch <- prometheus.MustNewConstMetric(

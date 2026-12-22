@@ -2,15 +2,18 @@ package monitor
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	helper "slurm-monitor/helper"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // global scontrol path
@@ -25,30 +28,29 @@ const (
 type jobData struct {
 	user      string
 	account   string
+	accountOK bool // Slurm may return a valid empty Account=.
 	partition string
 	name      string
 	cpus      int
+	nodes     int
+	totalCPUs int
+	checkedAt time.Time
 }
 
-type cpuMetrics struct {
-	// RAM
-	memoryCurrent uint64
-	memoryAnon    uint64
-	memoryPeak    uint64
-	memoryLimit   uint64
-	oomKills      uint64
-
-	// CPU
-	cpuUsageUsec  uint64
-	cpuUserUsec   uint64
-	cpuSystemUsec uint64
-	throttledUsec uint64
+func (m jobData) needsRefresh(now time.Time) bool {
+	// A running multi-node job can be resized without changing its ID.
+	return m.user == "" || !m.accountOK || m.partition == "" || m.name == "" || m.cpus == 0 ||
+		(m.nodes > 1 && now.Sub(m.checkedAt) >= time.Minute)
 }
 
 type allJobs struct {
-	nodeName   string
-	JobCache   map[string]jobData
-	JobMetrics map[string]cpuMetrics
+	root, scontrol string
+	mu             sync.Mutex
+	cache          map[string]jobData
+}
+
+func NewAllJobs() *allJobs {
+	return &allJobs{root: PATH, scontrol: ScontrolPath}
 }
 
 func keyExists(m map[string]jobData, key string) bool {
@@ -61,96 +63,143 @@ func getJobId(folderName string) string {
 	return folderName[4:]
 }
 
-func (jobs *allJobs) getNewJobs() {
-	if ScontrolPath == "" {
-		return //scontrol wasn't found at startup (logged in main)
-	}
-	entries, err := os.ReadDir(PATH)
+// Each scan gets its own snapshot. No filesystem or Slurm calls hold the cache lock.
+func (jobs *allJobs) scan() (map[string]jobData, error) {
+	entries, err := os.ReadDir(jobs.root)
 	if err != nil {
-		helper.ErrorLogger.Printf("Couldn't read cgroups at %s: %v", PATH, err)
+		return nil, err
+	}
+	active := make(map[string]jobData)
+	jobs.mu.Lock()
+	defer jobs.mu.Unlock()
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), PATTERN) {
+			id := getJobId(entry.Name())
+			if n, err := strconv.ParseUint(id, 10, 64); err == nil && n > 0 {
+				active[id] = jobs.cache[id]
+			}
+		}
+	}
+	return active, nil
+}
+
+// Run is the sole cache writer. A slow scontrol never delays a scrape.
+func (jobs *allJobs) Run(ctx context.Context) {
+	if jobs.scontrol == "" {
 		return
 	}
+	for ctx.Err() == nil {
+		jobs.refresh(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
 
-	for _, entry := range entries {
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), PATTERN) && !keyExists(jobs.JobCache, getJobId(entry.Name())) {
-			jobId := getJobId(entry.Name())
-			cmd := exec.Command(ScontrolPath, "show", "job", jobId)
-			var out bytes.Buffer
+func (jobs *allJobs) refresh(ctx context.Context) {
+	active, err := jobs.scan()
+	if err != nil {
+		return // Preserve metadata across a temporary cgroup outage.
+	}
+	jobs.mu.Lock()
+	previous := jobs.cache
+	jobs.cache = active
+	jobs.mu.Unlock()
+	for id := range previous {
+		if !keyExists(active, id) {
+			helper.GeneralLogger.Printf("Job %s ended", id)
+		}
+	}
+	for jobId, cached := range active {
+		if ctx.Err() != nil {
+			break
+		}
+		if cached.needsRefresh(time.Now()) {
+			lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+			cmd := exec.CommandContext(lookup, jobs.scontrol, "-d", "show", "job", jobId)
+			cmd.WaitDelay = 100 * time.Millisecond
+			var out, stderr bytes.Buffer
 			cmd.Stdout = &out
-			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 
 			err := cmd.Run()
+			cancel()
 			if err != nil {
 				helper.ErrorLogger.Printf("Couldn't get scontrol data for job %s: %v; stderr: %s", jobId, err, strings.TrimSpace(stderr.String()))
 				continue
 			}
 
-			meta := jobData{}
-			output := out.String()
-			rawUser, err := tryParseScontrolValue(output, "UserId")
-			if err != nil {
-				helper.ErrorLogger.Printf("Couldn't parse scontrol UserId for job %s: %v", jobId, err)
-				continue
-			}
+			meta := parseJobData(jobId, out.String(), cached)
+			meta.checkedAt = time.Now()
+			jobs.mu.Lock()
+			jobs.cache[jobId] = meta
+			jobs.mu.Unlock()
 
-			if idx := strings.Index(rawUser, "("); idx != -1 {
-				meta.user = rawUser[:idx]
-			} else {
-				meta.user = rawUser
+			if cached.user == "" && meta.user != "" {
+				helper.GeneralLogger.Printf("Found new job: %s USER: %s ACCOUNT: %s PARTITION: %s NAME: %s\n",
+					jobId, meta.user, meta.account, meta.partition, meta.name)
 			}
-			meta.account, err = tryParseScontrolValue(output, "Account")
-			if err != nil {
-				helper.ErrorLogger.Printf("Couldn't parse scontrol Account for job %s: %v", jobId, err)
-				continue
-			}
-			meta.partition, err = tryParseScontrolValue(output, "Partition")
-			if err != nil {
-				helper.ErrorLogger.Printf("Couldn't parse scontrol Partition for job %s: %v", jobId, err)
-				continue
-			}
-			meta.name, err = tryParseScontrolValue(output, "JobName")
-			if err != nil {
-				helper.ErrorLogger.Printf("Couldn't parse scontrol JobName for job %s: %v", jobId, err)
-				continue
-			}
-			cpus, err := tryParseScontrolValue(output, "NumCPUs")
-			if err != nil {
-				helper.ErrorLogger.Printf("Couldn't parse scontrol NumCPUs for job %s: %v", jobId, err)
-				continue
-			}
-			meta.cpus, err = strconv.Atoi(cpus)
-			if err != nil {
-				helper.ErrorLogger.Printf("Couldn't parse scontrol NumCPUs %q for job %s: %v", cpus, jobId, err)
-				continue
-			}
-
-			jobs.JobCache[jobId] = meta
-			jobs.JobMetrics[jobId] = cpuMetrics{}
-
-			helper.GeneralLogger.Printf("Found new job: %s USER: %s ACCOUNT: %s PARTITION: %s NAME: %s CPUS: %d\n",
-				jobId, meta.user, meta.account, meta.partition, meta.name, meta.cpus)
 		}
 	}
 }
 
-func (jobs *allJobs) clearOldJobs() {
-	for jobId := range jobs.JobCache {
-		_, err := os.Stat(PATH + PATTERN + jobId)
-		if err != nil { // file doesn't exist -> clearing maps
-			helper.GeneralLogger.Printf("Job %s is not longer valid\n", jobId)
-			delete(jobs.JobMetrics, jobId)
-			delete(jobs.JobCache, jobId)
+// Merge partial responses into the previous snapshot of the same active job.
+func parseJobData(jobID, output string, meta jobData) jobData {
+	field := func(key, previous string) string {
+		value, err := tryParseScontrolValue(output, key)
+		if err != nil || (value == "" && key != "Account") {
+			helper.ErrorLogger.Printf("Missing scontrol %s for job %s", key, jobID)
+			return previous
+		}
+		if key == "Account" {
+			meta.accountOK = true
+		}
+		return value
+	}
+	count := func(key string) int {
+		raw := field(key, "")
+		if raw == "" {
+			return 0
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			helper.ErrorLogger.Printf("Invalid scontrol %s=%q for job %s", key, raw, jobID)
+			return 0
+		}
+		return n
+	}
+	meta.user, _, _ = strings.Cut(field("UserId", meta.user), "(")
+	meta.account = field("Account", meta.account)
+	meta.partition = field("Partition", meta.partition)
+	meta.name = field("JobName", meta.name)
+	nodes, total := count("NumNodes"), count("NumCPUs")
+	if nodes > 0 && nodes != meta.nodes {
+		meta.nodes, meta.totalCPUs, meta.cpus = nodes, 0, 0
+	}
+	if total > 0 && total != meta.totalCPUs {
+		meta.totalCPUs, meta.cpus = total, 0
+	}
+	if meta.nodes == 1 {
+		meta.cpus = meta.totalCPUs
+	} else if meta.nodes > 1 && meta.totalCPUs > 0 {
+		host, _ := os.Hostname()
+		if local := localCPUs(output, host, meta.nodes, meta.totalCPUs); local > 0 {
+			meta.cpus = local
+		} else if meta.cpus == 0 {
+			helper.ErrorLogger.Printf("Cannot determine CPU_IDs for job %s on %s", jobID, host)
 		}
 	}
+	return meta
 }
 
-// parseScontrolValue wyciąga wartość klucza w formacie Key=Value z wyjścia scontrol
+// Slurm field names start with a capital letter. Keep job parameters like lr=0.01.
 func tryParseScontrolValue(input, key string) (string, error) {
-	re := regexp.MustCompile(fmt.Sprintf(`\b%s=([^\s]+)`, regexp.QuoteMeta(key)))
+	re := regexp.MustCompile(fmt.Sprintf(`(?:^|\s)%s=([^\r\n]*?)(?:\s+[A-Z][\w:/]*=|[\r\n]|$)`, regexp.QuoteMeta(key)))
 	matches := re.FindStringSubmatch(input)
 	if len(matches) > 1 {
-		return matches[1], nil
+		return strings.TrimSpace(matches[1]), nil
 	}
 	return "", fmt.Errorf("Couldn't find key `%s`", key)
 }
@@ -210,6 +259,48 @@ func tryReadStatValue(path, key string) (uint64, error) {
 	return 0, fmt.Errorf("Didn't find key `%s` at path `%s`", key, path)
 }
 
+var nodeCPUs = regexp.MustCompile(`(?m)^\s*Nodes=(\S+)\s+CPU_IDs=(\S+)`)
+
+// An unconstrained cgroup can see every CPU on the node. Use Slurm's allocation.
+func localCPUs(output, host string, nodes, total int) int {
+	short, _, _ := strings.Cut(host, ".")
+	all, _ := tryParseScontrolValue(output, "NodeList")
+	local := 0
+	for _, row := range nodeCPUs.FindAllStringSubmatch(output, -1) {
+		n := countCPUs(row[2])
+		// Slurm can combine nodes with identical CPU IDs into one hostlist.
+		uniform := row[1] == all && total%nodes == 0 && n == total/nodes
+		if row[1] == host || row[1] == short || uniform {
+			if local != 0 || n <= 0 || n > total-(nodes-1) {
+				return 0
+			}
+			local = n
+		}
+	}
+	return local
+}
+
+func countCPUs(ids string) int {
+	count, previous := 0, -1
+	for _, section := range strings.Split(ids, ",") {
+		first, last, span := strings.Cut(section, "-")
+		lo, err := strconv.Atoi(first)
+		if err != nil || lo <= previous {
+			return 0
+		}
+		hi := lo
+		if span {
+			hi, err = strconv.Atoi(last)
+			if err != nil || hi < lo {
+				return 0
+			}
+		}
+		count += hi - lo + 1
+		previous = hi
+	}
+	return count
+}
+
 func readJobStat(jobId string, meta jobData, dir string) JobStat {
 	dirMemoryCurrent := dir + "memory.current"
 	memoryCurrent, memoryCurrentErr := tryReadCGroupsAsUint(dirMemoryCurrent)
@@ -258,26 +349,25 @@ func readJobStat(jobId string, meta jobData, dir string) JobStat {
 	}
 }
 
-// Jobs returns the jobs found by the discovery loop, with usage read from cgroup right now (on every scrape).
-func (jobs *allJobs) Jobs() []JobStat {
-	jobs.getNewJobs()
-	jobs.clearOldJobs()
-
-	stats := make([]JobStat, 0, len(jobs.JobCache))
-	for jobId, meta := range jobs.JobCache {
-		dir := PATH + PATTERN + jobId + "/"
-		if _, err := os.Stat(dir); err != nil {
-			continue // the job has just ended, the loop will remove it soon
+// Jobs reports live readings and distinguishes a healthy empty node from a failed scan.
+func (jobs *allJobs) Jobs() ([]JobStat, bool) {
+	active, err := jobs.scan()
+	if err != nil {
+		helper.ErrorLogger.Printf("Couldn't read cgroups at %s: %v", jobs.root, err)
+		return nil, false
+	}
+	healthy := true
+	stats := make([]JobStat, 0, len(active))
+	for id, meta := range active {
+		dir := filepath.Join(jobs.root, PATTERN+id) + string(os.PathSeparator)
+		stat := readJobStat(id, meta, dir)
+		if !stat.CPUUsageValid || !stat.MemoryCurrentValid || !stat.MemoryLimitValid {
+			if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+				continue // The job ended during collection.
+			}
+			healthy = false
 		}
-		stats = append(stats, readJobStat(jobId, meta, dir))
+		stats = append(stats, stat)
 	}
-	return stats
-}
-
-// key is job_id number to search for a dir need to add PATTERN
-func NewAllJobs() *allJobs {
-	return &allJobs{
-		JobCache:   make(map[string]jobData),
-		JobMetrics: make(map[string]cpuMetrics),
-	}
+	return stats, healthy
 }

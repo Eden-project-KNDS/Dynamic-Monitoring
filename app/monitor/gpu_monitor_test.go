@@ -212,13 +212,38 @@ func (d *gpuTestDevice) GetComputeRunningProcesses() ([]nvml.ProcessInfo, nvml.R
 	return nil, d.otherRet
 }
 
+func TestGPUOwner(t *testing.T) {
+	lookup := func(pid uint32) (string, error) {
+		if pid == 4 {
+			return "", os.ErrNotExist
+		}
+		return map[uint32]string{1: "101", 2: "101", 3: "202"}[pid], nil
+	}
+	for _, tt := range []struct {
+		processes  []nvml.ProcessInfo
+		job, state string
+	}{
+		{nil, "", "no_process"},
+		{[]nvml.ProcessInfo{{Pid: 1}, {Pid: 2}}, "101", "single"},
+		{[]nvml.ProcessInfo{{Pid: 1}, {Pid: 3}}, "", "shared"},
+		{[]nvml.ProcessInfo{{Pid: 3}, {Pid: 1}}, "", "shared"},
+		{[]nvml.ProcessInfo{{Pid: 1}, {Pid: 4}}, "", "unknown"},
+		{[]nvml.ProcessInfo{{Pid: 5}, {Pid: 1}}, "", "unknown"},
+		{[]nvml.ProcessInfo{{Pid: 4}, {Pid: 1}, {Pid: 3}}, "", "shared"},
+	} {
+		if job, state := gpuOwner(tt.processes, lookup); job != tt.job || state != tt.state {
+			t.Errorf("%v: got (%q, %q), want (%q, %q)", tt.processes, job, state, tt.job, tt.state)
+		}
+	}
+}
+
 func TestGpuGetStatsReadFailures(t *testing.T) {
 	device := &gpuTestDevice{
 		util:   nvml.Utilization{Gpu: 75},
 		memory: nvml.Memory_v2{Used: 64 * 1024 * 1024},
 	}
 	monitor := gpuMonitor{1, []nvml.Device{device}, make([]gpuMetrics, 1)}
-	want := GPUStat{UUID: "GPU-test", UtilPercent: 75, UtilPercentValid: true, MemoryUsed: 64 * 1024 * 1024, MemoryUsedValid: true}
+	want := GPUStat{UUID: "GPU-test", Attribution: "no_process", UtilPercent: 75, UtilPercentValid: true, MemoryUsed: 64 * 1024 * 1024, MemoryUsedValid: true}
 	if stats := monitor.getGpuStats(); len(stats) != 1 || stats[0] != want {
 		t.Fatalf("Successful sample = %+v, want %+v", stats, want)
 	}
@@ -226,7 +251,7 @@ func TestGpuGetStatsReadFailures(t *testing.T) {
 	device.utilRet = nvml.ERROR_UNKNOWN
 	device.otherRet = nvml.ERROR_NOT_SUPPORTED
 	device.memory.Used = 32 * 1024 * 1024
-	want = GPUStat{UUID: "GPU-test", MemoryUsed: 32 * 1024 * 1024, MemoryUsedValid: true}
+	want = GPUStat{UUID: "GPU-test", Attribution: "unknown", MemoryUsed: 32 * 1024 * 1024, MemoryUsedValid: true}
 	if stats := monitor.getGpuStats(); len(stats) != 1 || stats[0] != want {
 		t.Fatalf("Utilization failure = %+v, want %+v", stats, want)
 	}
@@ -234,7 +259,7 @@ func TestGpuGetStatsReadFailures(t *testing.T) {
 	device.utilRet = nvml.SUCCESS
 	device.util.Gpu = 25
 	device.memoryRet = nvml.ERROR_UNKNOWN
-	want = GPUStat{UUID: "GPU-test", UtilPercent: 25, UtilPercentValid: true}
+	want = GPUStat{UUID: "GPU-test", Attribution: "unknown", UtilPercent: 25, UtilPercentValid: true}
 	if stats := monitor.getGpuStats(); len(stats) != 1 || stats[0] != want {
 		t.Errorf("Memory failure = %+v, want %+v", stats, want)
 	}
